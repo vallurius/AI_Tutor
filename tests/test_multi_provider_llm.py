@@ -282,3 +282,41 @@ def test_groq_json_validate_failed_retries_without_strict_json_mode_and_repairs_
     assert groq_spy.calls[1]["use_json_mode"] is False
     assert "\\sqrt{x}" in res.data.topic
     assert "\\leq 4" in res.data.topic
+
+
+def test_retry_after_hint_parsed_and_rate_limit_message_explains_fallback_state(
+    temp_env: Dict[str, Any],
+) -> None:
+    from services.llm_service import _extract_retry_after_seconds
+
+    assert _extract_retry_after_seconds(RuntimeError("Please try again in 6.5s.")) == pytest.approx(7.0)
+    assert _extract_retry_after_seconds(RuntimeError("Please try again in 500ms")) == pytest.approx(0.5)
+    assert _extract_retry_after_seconds(RuntimeError("No wait hint here")) is None
+
+    slept: List[float] = []
+
+    class Groq429(Exception):
+        status_code = 429
+
+    groq_spy = _SpyProvider(
+        "groq",
+        "openai/gpt-oss-120b",
+        [
+            Groq429("Rate limit reached. Please try again in 4.0s."),
+            Groq429("Rate limit reached. Please try again in 9.0s."),
+        ],
+    )
+    svc = LLMService(
+        db_manager=temp_env["db"],
+        provider_name="groq",
+        providers={"groq": groq_spy},
+        max_retries=1,
+        enable_openai_fallback=False,
+        sleep_fn=lambda sec: slept.append(sec),
+    )
+    with pytest.raises(LLMRateLimitError) as exc_info:
+        svc.generate_structured_json("sys", "rate limit test", _SampleSchema, use_cache=False)
+
+    assert slept == [4.5]
+    assert "Active provider: groq" in str(exc_info.value)
+    assert "OpenAI fallback is disabled" in str(exc_info.value)

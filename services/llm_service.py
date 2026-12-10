@@ -121,6 +121,21 @@ def _sanitize_error_text(text: str, api_key: str = "") -> str:
     return cleaned
 
 
+def _extract_retry_after_seconds(exc: Exception) -> Optional[float]:
+    """Extract wait hint from Groq/OpenAI 429 error text (e.g., 'Please try again in 8.4s')."""
+    msg = str(exc or "")
+    m = re.search(r"try again in\s+(\d+(?:\.\d+)?)\s*(ms|s|m)\b", msg, flags=re.IGNORECASE)
+    if not m:
+        return None
+    val = float(m.group(1))
+    unit = m.group(2).lower()
+    if unit == "ms":
+        return max(0.2, val / 1000.0)
+    if unit == "m":
+        return min(25.0, val * 60.0)
+    return min(25.0, val + 0.5)
+
+
 def _classify_exception(exc: Exception) -> str:
     """Classify provider exceptions into auth, model_not_found, rate_limit, timeout, or transient."""
     name = type(exc).__name__.lower()
@@ -292,6 +307,7 @@ class LLMService:
         user_prompt: str,
         temperature: float,
         max_tokens: int,
+        retries_override: Optional[int] = None,
     ) -> RawLLMOutput:
         if not provider.is_configured():
             env_hint = (
@@ -307,6 +323,11 @@ class LLMService:
         use_json_mode = True
         effective_user_prompt = user_prompt
         json_fallback_tried = False
+        effective_max_retries = (
+            max(0, int(retries_override))
+            if retries_override is not None
+            else self.max_retries
+        )
 
         attempt = 0
         while True:
@@ -352,16 +373,36 @@ class LLMService:
                     continue
 
                 is_retryable = kind in ("rate_limit", "timeout", "transient")
-                if is_retryable and attempt < self.max_retries:
-                    backoff = min(16.0, (2.0 ** attempt) + random.uniform(0.1, 0.5))
+                if is_retryable and attempt < effective_max_retries:
+                    retry_hint = (
+                        _extract_retry_after_seconds(exc) if kind == "rate_limit" else None
+                    )
+                    if retry_hint is not None:
+                        backoff = retry_hint
+                    else:
+                        backoff = min(16.0, (2.0 ** attempt) + random.uniform(0.1, 0.5))
                     self._sleep(backoff)
                     attempt += 1
                     continue
 
                 if kind == "rate_limit":
+                    extra = ""
+                    if provider.provider_name == "groq":
+                        if not self.openai_fallback_enabled:
+                            extra = (
+                                " (Active provider: groq; OpenAI fallback is disabled — "
+                                "set LLM_PROVIDER=openai or LLM_ENABLE_OPENAI_FALLBACK=true in .env / Streamlit Secrets.)"
+                            )
+                        elif not (
+                            "openai" in self._providers
+                            and self._providers["openai"].is_configured()
+                        ):
+                            extra = (
+                                " (Active provider: groq; OPENAI_API_KEY is not configured for fallback.)"
+                            )
                     raise LLMRateLimitError(
                         f"{provider.provider_name.title()} API rate limit or quota reached. "
-                        "Please wait a moment and click Retry."
+                        f"Please wait a moment and click Retry.{extra}"
                     ) from None
                 if kind == "timeout":
                     raise LLMServiceError(
@@ -442,6 +483,13 @@ class LLMService:
 
         primary = self.get_provider()
         fallback_used = False
+        openai_provider = self._providers.get("openai")
+        can_fallback_to_openai = (
+            primary.provider_name == "groq"
+            and self.openai_fallback_enabled
+            and openai_provider is not None
+            and openai_provider.is_configured()
+        )
 
         try:
             raw_output = self._invoke_provider_with_backoff(
@@ -450,16 +498,12 @@ class LLMService:
                 user_prompt=user_prompt,
                 temperature=eff_temp,
                 max_tokens=eff_max_tokens,
+                # Fail over quickly to OpenAI when fallback is explicitly enabled instead of stalling on long retries
+                retries_override=min(self.max_retries, 1) if can_fallback_to_openai else None,
             )
         except LLMRateLimitError:
             # Explicit Groq -> OpenAI fallback ONLY when enabled and OpenAI is configured
-            openai_provider = self._providers.get("openai")
-            if (
-                primary.provider_name == "groq"
-                and self.openai_fallback_enabled
-                and openai_provider is not None
-                and openai_provider.is_configured()
-            ):
+            if can_fallback_to_openai and openai_provider is not None:
                 self._enforce_daily_spend_limit()
                 raw_output = self._invoke_provider_with_backoff(
                     provider=openai_provider,

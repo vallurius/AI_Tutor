@@ -208,23 +208,23 @@ def _get_config_value(name: str, default: str = "") -> str:
     if val is not None and str(val).strip() != "":
         return str(val).strip()
 
-    # Fallback to Streamlit Community Cloud st.secrets (top-level or 1-level nested [section])
+    # Fallback to Streamlit Community Cloud st.secrets (top-level or 1-level nested [section], case-insensitive)
     try:
         import streamlit as st
 
-        if name in st.secrets:
-            secret_val = st.secrets[name]
-            if secret_val is not None and not hasattr(secret_val, "items"):
-                cleaned = str(secret_val).strip()
+        target_lower = name.lower()
+        for k, secret_val in st.secrets.items():
+            if str(k).lower() == target_lower and secret_val is not None and not hasattr(secret_val, "items"):
+                cleaned = str(secret_val).strip().strip('"').strip("'")
                 if cleaned != "":
                     return cleaned
         for _, section in st.secrets.items():
-            if hasattr(section, "items") and name in section:
-                secret_val = section[name]
-                if secret_val is not None and not hasattr(secret_val, "items"):
-                    cleaned = str(secret_val).strip()
-                    if cleaned != "":
-                        return cleaned
+            if hasattr(section, "items"):
+                for k, secret_val in section.items():
+                    if str(k).lower() == target_lower and secret_val is not None and not hasattr(secret_val, "items"):
+                        cleaned = str(secret_val).strip().strip('"').strip("'")
+                        if cleaned != "":
+                            return cleaned
     except Exception:
         pass
 

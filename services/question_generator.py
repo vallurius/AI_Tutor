@@ -140,25 +140,34 @@ class QuestionGenerator:
         subject: str,
         batch_specs: List[Dict[str, Any]],
         subject_docs: Sequence[Dict[str, Any]],
+        max_total_chars: int = 3800,
     ) -> List[Dict[str, Any]]:
-        """Retrieve relevant grounded excerpts via RAG (with fallback to extracted text)."""
+        """Retrieve concise, token-efficient grounded excerpts via RAG (with SQLite fallback)."""
         excerpts: List[Dict[str, Any]] = []
         seen_chunks = set()
+        total_chars = 0
 
         if self.retrieval is not None:
             unique_topics = list(dict.fromkeys(s["topic_name"] for s in batch_specs))
-            for topic_name in unique_topics[:4]:
+            for topic_name in unique_topics[:3]:
+                if total_chars >= max_total_chars or len(excerpts) >= 5:
+                    break
                 try:
                     res = self.retrieval.retrieve(
                         student_id=student_id,
                         query=f"{subject} {topic_name}",
                         subject=subject,
-                        top_k=3,
+                        top_k=2,
                     )
                     for hit in res.get("results") or []:
-                        if hit.chunk_id in seen_chunks:
+                        if hit.chunk_id in seen_chunks or len(excerpts) >= 5:
                             continue
+                        remaining = max_total_chars - total_chars
+                        if remaining < 200:
+                            break
+                        snippet = hit.text[: min(750, remaining)]
                         seen_chunks.add(hit.chunk_id)
+                        total_chars += len(snippet)
                         excerpts.append(
                             {
                                 "document_id": hit.document_id,
@@ -167,7 +176,7 @@ class QuestionGenerator:
                                 "page_number": hit.page_number,
                                 "material_type": hit.material_type,
                                 "is_answer_key": hit.is_answer_key,
-                                "text": hit.text[:1100],
+                                "text": snippet,
                             }
                         )
                 except Exception:
@@ -175,9 +184,14 @@ class QuestionGenerator:
 
         # Fallback if Chroma has not indexed docs yet: use brief grounded excerpts from readable SQLite docs
         if not excerpts:
-            for doc in subject_docs[:3]:
+            for doc in subject_docs[:2]:
                 if doc.get("requires_ocr") or not (doc.get("extracted_text") or "").strip():
                     continue
+                remaining = max_total_chars - total_chars
+                if remaining < 200:
+                    break
+                snippet = str(doc["extracted_text"])[: min(1400, remaining)]
+                total_chars += len(snippet)
                 excerpts.append(
                     {
                         "document_id": int(doc["id"]),
@@ -186,7 +200,7 @@ class QuestionGenerator:
                         "page_number": 1 if doc.get("page_count") else None,
                         "material_type": str(doc.get("material_type") or ""),
                         "is_answer_key": bool(doc.get("is_answer_key")),
-                        "text": str(doc["extracted_text"])[:1600],
+                        "text": snippet,
                     }
                 )
         return excerpts
