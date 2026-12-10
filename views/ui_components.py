@@ -315,9 +315,8 @@ def render_document_preview(doc: Dict[str, Any], key_prefix: str) -> None:
 
     if status == STATUS_PENDING_OCR or doc.get("requires_ocr"):
         st.info(
-            "🔍 **OCR Required:** This file is an image or scanned PDF. "
-            "Your original file has been safely saved and is queued for OCR processing "
-            "in an upcoming release."
+            "🔍 **No OCR Text Detected:** This file is a scan or image from which no readable "
+            "text was extracted yet. You can retry with **Run OCR** in the library or upload a clearer copy."
         )
         return
 
@@ -452,8 +451,8 @@ def render_upload_widget(
             )
         if flash_data.get("ocr_count", 0) > 0:
             st.info(
-                f"Saved {flash_data['ocr_count']} scanned or image file(s). "
-                "These are marked **Needs Attention** until text recognition is added."
+                f"Saved {flash_data['ocr_count']} file(s) marked **Needs Attention** "
+                "because no clear readable text was detected."
             )
         for err in flash_data.get("errors") or []:
             st.error(err)

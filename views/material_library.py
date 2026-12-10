@@ -242,18 +242,34 @@ def _render_document_card(
                 ),
             )
 
-        # Helpful note when a scanned PDF, image, or image-only document needs attention
+        # Helpful note & 1-click local OCR retry when a document needs attention
         if get_learning_readiness_status(doc) == "Needs Attention":
-            if doc.get("file_extension") == ".docx":
+            att_l, att_r = st.columns([3.8, 1.3], vertical_alignment="center")
+            with att_l:
                 st.caption(
-                    "ℹ️ This Word document appears to contain images without selectable text. "
-                    "Text recognition for embedded images is coming in a future update."
+                    "ℹ️ No readable text has been extracted from this file yet. "
+                    "Try running local text recognition (OCR), or upload a clearer copy."
                 )
-            else:
-                st.caption(
-                    "ℹ️ This scanned PDF or image needs text recognition (coming in a future update) "
-                    "before it can be included in AI Curriculum Analysis."
-                )
+            with att_r:
+                if st.button(
+                    "Run OCR",
+                    type="secondary",
+                    key=f"btn_ocr_{doc_id}",
+                ):
+                    with st.spinner("Running local text recognition..."):
+                        try:
+                            reprocessed = document_service.reprocess_document(
+                                doc_id, student_id
+                            )
+                            if is_document_ready_for_learning(reprocessed):
+                                st.toast("Text extracted! Ready for learning.", icon="✅")
+                            else:
+                                st.warning(
+                                    "Local OCR could not detect clear readable text in this file."
+                                )
+                            st.rerun()
+                        except ServiceError as exc:
+                            st.error(str(exc))
 
         # Confirmation dialog for removing a document
         if st.session_state.get(delete_confirm_key, False):

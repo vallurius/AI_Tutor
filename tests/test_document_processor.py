@@ -187,3 +187,106 @@ def test_diagram_heavy_pdf_with_real_text_not_falsely_flagged_as_scanned() -> No
     assert result.processing_status == STATUS_PROCESSED
     assert result.requires_ocr is False
     assert "Laws of Motion" in result.extracted_text
+
+
+def _make_text_image_bytes(text: str) -> bytes:
+    """Render crisp black text on a white canvas for real local RapidOCR testing."""
+    import io
+    from PIL import Image, ImageDraw
+
+    img = Image.new("RGB", (700, 140), "white")
+    draw = ImageDraw.Draw(img)
+    draw.text((24, 50), text, fill="black")
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def test_local_ocr_extracts_text_from_image_scanned_pdf_and_image_only_docx() -> None:
+    """Verify real local RapidOCR extracts text from PNG, scanned PDF, and embedded DOCX images."""
+    import io
+    import docx
+    import fitz
+
+    img_bytes = _make_text_image_bytes("Linear Equations y = mx + b")
+    processor = DocumentProcessor()
+
+    # 1. PNG image with text
+    img_res = processor.process_file(img_bytes, "notes_photo.png")
+    assert img_res.processing_status == STATUS_PROCESSED
+    assert img_res.requires_ocr is False
+    assert "linear" in img_res.extracted_text.lower() or "equations" in img_res.extracted_text.lower()
+
+    # 2. Scanned PDF containing only rendered text image
+    pdf = fitz.open()
+    page = pdf.new_page()
+    page.insert_image(fitz.Rect(40, 40, 540, 160), stream=img_bytes)
+    pdf_bytes = pdf.tobytes()
+    pdf.close()
+
+    pdf_res = processor.process_file(pdf_bytes, "scanned_algebra.pdf")
+    assert pdf_res.processing_status == STATUS_PROCESSED
+    assert pdf_res.requires_ocr is False
+    assert pdf_res.page_count == 1
+    assert len(pdf_res.extracted_pages) == 1
+
+    # 3. Image-only DOCX containing embedded screenshot
+    doc = docx.Document()
+    doc.add_picture(io.BytesIO(img_bytes))
+    docx_buf = io.BytesIO()
+    doc.save(docx_buf)
+
+    docx_res = processor.process_file(docx_buf.getvalue(), "screenshot_notes.docx")
+    assert docx_res.processing_status == STATUS_PROCESSED
+    assert docx_res.requires_ocr is False
+    assert len(docx_res.extracted_pages) == 1
+
+
+def test_reprocess_document_upgrades_pending_ocr_to_processed(temp_env) -> None:
+    """Verify an existing Needs Attention document can be reprocessed with local OCR."""
+    from services.document_processor import DocumentProcessor
+    from services.document_service import DocumentService
+    from services.ocr_service import OCRService
+
+    student = temp_env["student_service"].create_student(
+        name="Maya",
+        grade_level="Grade 8",
+        subjects=["Mathematics"],
+        learning_preferences=["Visual explanations"],
+        onboarding_completed=True,
+    )
+
+    # First upload with OCR disabled -> stored as pending_ocr
+    doc_svc_no_ocr = DocumentService(
+        db_manager=temp_env["db"],
+        processor=DocumentProcessor(enable_ocr=False),
+        upload_dir=temp_env["upload_dir"],
+        extracted_dir=temp_env["extracted_dir"],
+        vector_store=temp_env["vector_store"],
+    )
+    img_bytes = _make_text_image_bytes("Pythagorean Theorem a2 + b2 = c2")
+    uploaded = doc_svc_no_ocr.upload_document(
+        student_id=student["id"],
+        filename="theorem.png",
+        file_bytes=img_bytes,
+        subject="Mathematics",
+        material_type="Formula sheet",
+    )
+    assert uploaded["processing_status"] == STATUS_PENDING_OCR
+    assert uploaded["requires_ocr"] is True
+
+    # Reprocess with local OCR enabled -> upgrades cleanly to processed
+    doc_svc_with_ocr = DocumentService(
+        db_manager=temp_env["db"],
+        processor=DocumentProcessor(
+            ocr_service=OCRService(ocr_fn=lambda _b: "Pythagorean Theorem a^2 + b^2 = c^2"),
+            enable_ocr=True,
+        ),
+        upload_dir=temp_env["upload_dir"],
+        extracted_dir=temp_env["extracted_dir"],
+        vector_store=temp_env["vector_store"],
+    )
+    reprocessed = doc_svc_with_ocr.reprocess_document(uploaded["id"], student["id"])
+    assert reprocessed["processing_status"] == STATUS_PROCESSED
+    assert reprocessed["requires_ocr"] is False
+    assert "Pythagorean" in reprocessed["extracted_text"]

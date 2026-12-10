@@ -1,4 +1,4 @@
-"""Document text extraction and OCR detection for PDF, DOCX, TXT, and image files."""
+"""Document text extraction and local RapidOCR support for PDF, DOCX, TXT, and image files."""
 
 from __future__ import annotations
 
@@ -21,6 +21,11 @@ from config import (
     STATUS_PENDING_OCR,
     STATUS_PROCESSED,
 )
+from services.ocr_service import OCRService
+
+_DOCX_IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff"}
+_MAX_OCR_PDF_PAGES = 40
+_MIN_OCR_NON_WS_CHARS = 5
 
 
 @dataclass
@@ -36,7 +41,15 @@ class ExtractionResult:
 
 
 class DocumentProcessor:
-    """Extracts text and page metadata from supported study materials locally."""
+    """Extracts text, page metadata, and local OCR text from supported study materials."""
+
+    def __init__(
+        self,
+        ocr_service: Optional[OCRService] = None,
+        enable_ocr: bool = True,
+    ) -> None:
+        self.enable_ocr = bool(enable_ocr)
+        self.ocr_service = ocr_service if ocr_service is not None else OCRService()
 
     def process_file(self, file_bytes: bytes, filename: str) -> ExtractionResult:
         """Route file bytes to the appropriate extractor based on file extension."""
@@ -56,8 +69,93 @@ class DocumentProcessor:
             status_message=f"Unsupported file format '{extension}'.",
         )
 
+    def _run_pdf_ocr(self, pdf_doc: Any, page_count: int) -> Optional[ExtractionResult]:
+        """Render scanned PDF pages locally and extract text via RapidOCR."""
+        if not self.enable_ocr or not self.ocr_service.is_available():
+            return None
+
+        ocr_pages: List[Dict[str, Any]] = []
+        formatted_sections: List[str] = []
+        total_non_ws = 0
+        pages_to_scan = min(page_count, _MAX_OCR_PDF_PAGES)
+
+        for page_index in range(pages_to_scan):
+            page = pdf_doc.load_page(page_index)
+            pix = page.get_pixmap(dpi=180)
+            png_bytes = pix.tobytes("png")
+            text = self.ocr_service.extract_text_from_image_bytes(png_bytes)
+            non_ws = len("".join(text.split()))
+            total_non_ws += non_ws
+
+            page_num = page_index + 1
+            ocr_pages.append({"page": page_num, "text": text})
+            if text:
+                formatted_sections.append(f"--- Page {page_num} ---\n{text}")
+
+        if total_non_ws < _MIN_OCR_NON_WS_CHARS:
+            return None
+
+        trunc_note = (
+            f" (first {_MAX_OCR_PDF_PAGES} of {page_count} pages)"
+            if page_count > _MAX_OCR_PDF_PAGES
+            else ""
+        )
+        return ExtractionResult(
+            processing_status=STATUS_PROCESSED,
+            status_message=(
+                f"Extracted text from {pages_to_scan} scanned PDF page(s) using local OCR{trunc_note}."
+            ),
+            extracted_text="\n\n".join(formatted_sections),
+            extracted_pages=ocr_pages,
+            page_count=page_count,
+            requires_ocr=False,
+        )
+
+    def _run_docx_embedded_image_ocr(self, file_bytes: bytes) -> Optional[ExtractionResult]:
+        """Run local OCR on embedded images inside an image-only DOCX archive."""
+        if not self.enable_ocr or not self.ocr_service.is_available():
+            return None
+
+        ocr_pages: List[Dict[str, Any]] = []
+        formatted_sections: List[str] = []
+        total_non_ws = 0
+
+        try:
+            with zipfile.ZipFile(io.BytesIO(file_bytes)) as zf:
+                media_names = sorted(
+                    name
+                    for name in zf.namelist()
+                    if name.startswith("word/media/")
+                    and Path(name).suffix.lower() in _DOCX_IMAGE_EXTS
+                )
+                for idx, media_name in enumerate(media_names[:_MAX_OCR_PDF_PAGES], start=1):
+                    img_bytes = zf.read(media_name)
+                    text = self.ocr_service.extract_text_from_image_bytes(img_bytes)
+                    non_ws = len("".join(text.split()))
+                    if non_ws > 0:
+                        total_non_ws += non_ws
+                        page_num = len(ocr_pages) + 1
+                        ocr_pages.append({"page": page_num, "text": text})
+                        formatted_sections.append(f"--- Page {page_num} ---\n{text}")
+        except Exception:
+            return None
+
+        if total_non_ws < _MIN_OCR_NON_WS_CHARS:
+            return None
+
+        return ExtractionResult(
+            processing_status=STATUS_PROCESSED,
+            status_message=(
+                f"Extracted text from {len(ocr_pages)} embedded image(s) in Word document using local OCR."
+            ),
+            extracted_text="\n\n".join(formatted_sections),
+            extracted_pages=ocr_pages,
+            page_count=len(ocr_pages),
+            requires_ocr=False,
+        )
+
     def _process_pdf(self, file_bytes: bytes) -> ExtractionResult:
-        """Extract page-preserving text from PDF using PyMuPDF and detect scanned PDFs."""
+        """Extract page-preserving text from PDF using PyMuPDF, falling back to local OCR for scans."""
         try:
             pdf_doc = fitz.open(stream=file_bytes, filetype="pdf")
         except Exception:
@@ -105,19 +203,21 @@ class DocumentProcessor:
                     formatted_sections.append(f"--- Page {page_num} ---\n{raw_text}")
 
             avg_chars = total_non_ws_chars / float(page_count)
-            # Flag as scanned only when there is virtually no selectable text overall,
-            # avoiding false positives on diagram-heavy slide decks or short formula sheets.
             is_scanned = total_non_ws_chars < SCANNED_PDF_MIN_TOTAL_CHARS or (
                 avg_chars < (SCANNED_PDF_MIN_CHARS_PER_PAGE / 2.0)
                 and pages_with_substantial_text == 0
             )
 
             if is_scanned:
+                ocr_result = self._run_pdf_ocr(pdf_doc, page_count)
+                if ocr_result is not None:
+                    return ocr_result
+
                 return ExtractionResult(
                     processing_status=STATUS_PENDING_OCR,
                     status_message=(
-                        "Scanned or image-based PDF detected. The original file has been saved "
-                        "and marked for OCR processing in a future update."
+                        "No readable text was detected in this scanned PDF. "
+                        "The original file has been saved and marked as Needs Attention."
                     ),
                     extracted_text="",
                     extracted_pages=[],
@@ -145,7 +245,7 @@ class DocumentProcessor:
             pdf_doc.close()
 
     def _process_docx(self, file_bytes: bytes) -> ExtractionResult:
-        """Extract text from paragraphs and tables in DOCX while tracking explicit page breaks."""
+        """Extract text from paragraphs, tables, content controls, and embedded images via local OCR."""
         try:
             document = docx.Document(io.BytesIO(file_bytes))
         except (zipfile.BadZipFile, Exception):
@@ -205,7 +305,7 @@ class DocumentProcessor:
 
             _walk_elements(body)
 
-            # Fallback: extract text from headers/footers or nested text boxes if body had none
+            # Fallback: extract text from nested text boxes or drawing elements if body traversal missed it
             if not any(pages_chunks):
                 fallback_texts = [
                     t.text.strip()
@@ -227,11 +327,14 @@ class DocumentProcessor:
 
             if total_non_ws == 0:
                 if has_embedded_images:
+                    ocr_result = self._run_docx_embedded_image_ocr(file_bytes)
+                    if ocr_result is not None:
+                        return ocr_result
+
                     return ExtractionResult(
                         processing_status=STATUS_PENDING_OCR,
                         status_message=(
-                            "This DOCX contains images without selectable text. "
-                            "It has been saved and marked for OCR in a future update."
+                            "This Word document contains images with no readable text detected by local OCR."
                         ),
                         extracted_text="",
                         extracted_pages=[],
@@ -301,7 +404,7 @@ class DocumentProcessor:
         )
 
     def _process_image(self, file_bytes: bytes) -> ExtractionResult:
-        """Validate an image file and mark it as pending OCR."""
+        """Validate an image file and extract text locally with RapidOCR when readable text is present."""
         try:
             with Image.open(io.BytesIO(file_bytes)) as img:
                 img.verify()
@@ -314,11 +417,23 @@ class DocumentProcessor:
                 ),
             )
 
+        if self.enable_ocr and self.ocr_service.is_available():
+            ocr_text = self.ocr_service.extract_text_from_image_bytes(file_bytes)
+            if len("".join(ocr_text.split())) >= _MIN_OCR_NON_WS_CHARS:
+                return ExtractionResult(
+                    processing_status=STATUS_PROCESSED,
+                    status_message="Extracted text from image using local OCR.",
+                    extracted_text=f"--- Page 1 ---\n{ocr_text}",
+                    extracted_pages=[{"page": 1, "text": ocr_text}],
+                    page_count=1,
+                    requires_ocr=False,
+                )
+
         return ExtractionResult(
             processing_status=STATUS_PENDING_OCR,
             status_message=(
-                "Image saved successfully. OCR text extraction will be processed "
-                "in a future update."
+                "No readable text was detected in this image. "
+                "The original file has been saved and marked as Needs Attention."
             ),
             extracted_text="",
             extracted_pages=[],

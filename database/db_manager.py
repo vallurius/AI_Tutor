@@ -587,6 +587,55 @@ class DatabaseManager:
                 (extracted_path, _utc_now_iso(), int(document_id), int(student_id)),
             )
 
+    def update_document_extraction(
+        self,
+        document_id: int,
+        student_id: int,
+        processing_status: str,
+        status_message: str,
+        requires_ocr: bool,
+        extracted_text: str,
+        extracted_pages: List[Dict[str, Any]],
+        page_count: Optional[int],
+    ) -> Optional[Dict[str, Any]]:
+        """Update extraction content and readiness fields after re-running extraction/OCR."""
+        now = _utc_now_iso()
+        idx_status = (
+            INDEX_STATUS_PENDING_OCR if requires_ocr else INDEX_STATUS_NOT_INDEXED
+        )
+        with self.get_connection() as conn:
+            cursor = conn.execute(
+                """
+                UPDATE documents
+                SET processing_status = ?,
+                    status_message = ?,
+                    requires_ocr = ?,
+                    extracted_text = ?,
+                    extracted_pages_json = ?,
+                    page_count = ?,
+                    indexing_status = ?,
+                    chunk_count = 0,
+                    indexing_error = '',
+                    updated_at = ?
+                WHERE id = ? AND student_id = ?
+                """,
+                (
+                    processing_status,
+                    status_message,
+                    1 if requires_ocr else 0,
+                    extracted_text,
+                    json.dumps(extracted_pages, ensure_ascii=False),
+                    page_count,
+                    idx_status,
+                    now,
+                    int(document_id),
+                    int(student_id),
+                ),
+            )
+            if cursor.rowcount == 0:
+                return None
+        return self.get_document(document_id, student_id)
+
     def update_document_indexing_status(
         self,
         document_id: int,

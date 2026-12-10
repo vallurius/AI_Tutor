@@ -377,6 +377,68 @@ class DocumentService:
         """Return summary counts and per-subject counts for a student's library."""
         return self.db.get_student_document_stats(student_id)
 
+    def reprocess_document(self, document_id: int, student_id: int) -> Dict[str, Any]:
+        """Re-run text extraction and local OCR on an already-uploaded student document."""
+        doc = self.db.get_document(document_id=document_id, student_id=student_id)
+        if doc is None:
+            raise DocumentAccessError(
+                "Document was not found for the selected student profile."
+            )
+
+        student_upload_dir = get_student_upload_dir(self.upload_dir, student_id)
+        try:
+            raw_bytes = read_safe_file_bytes(
+                file_path=Path(doc["file_path"]),
+                allowed_root=student_upload_dir,
+            )
+        except SecurityPathError as exc:
+            raise DocumentAccessError(str(exc)) from exc
+        except FileNotFoundError as exc:
+            raise NotFoundError(
+                "The original uploaded file could not be found on disk."
+            ) from exc
+
+        extraction = self.processor.process_file(
+            file_bytes=raw_bytes, filename=doc["original_filename"]
+        )
+        if extraction.processing_status == STATUS_FAILED:
+            raise DocumentProcessingError(extraction.status_message)
+
+        updated = self.db.update_document_extraction(
+            document_id=document_id,
+            student_id=student_id,
+            processing_status=extraction.processing_status,
+            status_message=extraction.status_message,
+            requires_ocr=extraction.requires_ocr,
+            extracted_text=extraction.extracted_text,
+            extracted_pages=extraction.extracted_pages,
+            page_count=extraction.page_count,
+        )
+        if updated is None:
+            raise DocumentAccessError("Could not update document extraction state.")
+
+        # Refresh RAG-ready JSON payload & invalidate outdated curriculum cache
+        extracted_file = save_extracted_payload(
+            payload=self._build_rag_ready_payload(updated),
+            document_id=updated["id"],
+            base_extracted_dir=self.extracted_dir,
+            student_id=student_id,
+        )
+        self.db.update_document_extracted_path(
+            document_id=updated["id"],
+            student_id=student_id,
+            extracted_path=str(extracted_file),
+        )
+        updated["extracted_path"] = str(extracted_file)
+
+        if self.vector_store is not None:
+            try:
+                self.vector_store.delete_document_vectors(student_id, document_id)
+            except Exception:
+                pass
+        self.db.mark_curriculum_outdated(student_id=student_id, subject=updated["subject"])
+        return updated
+
     def load_extracted_json(
         self, document_id: int, student_id: int
     ) -> Optional[Dict[str, Any]]:

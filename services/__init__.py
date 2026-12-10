@@ -12,6 +12,7 @@ from services.document_service import (
 )
 from services.embedding_service import EmbeddingService, EmbeddingServiceError
 from services.indexing_service import IndexingService
+from services.ocr_service import OCRService
 from services.llm_service import (
     GroqLLMService,
     LLMAuthenticationError,
@@ -54,6 +55,7 @@ __all__ = [
     "LLMRateLimitError",
     "LLMServiceError",
     "NotFoundError",
+    "OCRService",
     "RetrievalService",
     "ServiceError",
     "StudentService",
