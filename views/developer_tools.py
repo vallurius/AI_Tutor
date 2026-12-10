@@ -255,7 +255,19 @@ def _render_extraction_inspector_tab(
     student_docs: List[Dict[str, Any]],
     vector_store: VectorStoreService,
 ) -> None:
-    """Developer-only document metadata, indexing telemetry, and extracted text preview."""
+    """Developer-only document metadata, indexing telemetry, OCR health, and extracted text preview."""
+    from services.ocr_service import OCRService
+
+    ocr_status = OCRService().get_status()
+    if ocr_status["available"]:
+        st.success(f"✅ Local OCR Engine Ready (`{ocr_status['engine']}`)")
+    else:
+        st.error(
+            f"❌ Local OCR Engine Unavailable (`{ocr_status['engine']}`): "
+            f"`{ocr_status['error'] or 'Not installed'}` — "
+            "Ensure `rapidocr-onnxruntime` is installed and `packages.txt` includes `libgl1` and `libglib2.0-0` on Linux."
+        )
+
     if not student_docs:
         st.info("No documents uploaded for this student yet.")
         return

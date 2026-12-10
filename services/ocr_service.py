@@ -14,6 +14,7 @@ class OCRService:
 
     _engine: Optional[Any] = None
     _init_attempted: bool = False
+    _init_error: str = ""
     _lock = threading.Lock()
 
     def __init__(
@@ -28,6 +29,17 @@ class OCRService:
             return True
         return self._get_engine() is not None
 
+    def get_status(self) -> dict:
+        """Return diagnostic availability status for Developer Tools."""
+        if self._custom_ocr_fn is not None:
+            return {"available": True, "engine": "custom", "error": ""}
+        available = self._get_engine() is not None
+        return {
+            "available": available,
+            "engine": "rapidocr-onnxruntime",
+            "error": "" if available else self._init_error,
+        }
+
     @classmethod
     def _get_engine(cls) -> Optional[Any]:
         """Load the RapidOCR engine once per process and reuse across calls."""
@@ -41,8 +53,10 @@ class OCRService:
                 from rapidocr_onnxruntime import RapidOCR
 
                 cls._engine = RapidOCR()
-            except Exception:
+                cls._init_error = ""
+            except Exception as exc:
                 cls._engine = None
+                cls._init_error = f"{type(exc).__name__}: {exc}"
             return cls._engine
 
     @staticmethod

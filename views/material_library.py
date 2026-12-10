@@ -263,11 +263,19 @@ def _render_document_card(
                             )
                             if is_document_ready_for_learning(reprocessed):
                                 st.toast("Text extracted! Ready for learning.", icon="✅")
+                                st.rerun()
                             else:
-                                st.warning(
-                                    "Local OCR could not detect clear readable text in this file."
-                                )
-                            st.rerun()
+                                ocr_status = document_service.processor.ocr_service.get_status()
+                                if not ocr_status["available"]:
+                                    st.error(
+                                        "Local OCR engine is not available in this runtime environment. "
+                                        "Check Developer Tools → Document Extraction Inspector for details."
+                                    )
+                                else:
+                                    st.warning(
+                                        reprocessed.get("status_message")
+                                        or "Local OCR could not detect clear readable text in this file."
+                                    )
                         except ServiceError as exc:
                             st.error(str(exc))
 
