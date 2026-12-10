@@ -22,12 +22,11 @@ from config import (
 )
 from services.document_service import DocumentService
 from services.student_service import ServiceError, StudentService, ValidationError
-from utils.file_utils import format_file_size
 from utils.validators import normalize_subjects, validate_student_basic_info, validate_student_learning_config
 from views.ui_components import (
     escape_html,
     render_chip_list,
-    render_status_badge,
+    render_learning_readiness_badge,
     render_stepper,
     render_upload_widget,
 )
@@ -479,16 +478,21 @@ def _render_step_3_upload(
 
     existing_docs = document_service.list_documents(draft_student["id"])
     if existing_docs:
-        st.markdown(f"##### Uploaded So Far ({len(existing_docs)})")
+        st.markdown(f"##### Added So Far ({len(existing_docs)})")
         for doc in existing_docs:
-            pages_txt = f"{doc['page_count']} pg" if doc.get("page_count") else "—"
-            st.markdown(
-                f"- **{escape_html(doc['original_filename'])}** "
-                f"({escape_html(doc['subject'])} • {escape_html(doc['material_type'])} • "
-                f"{format_file_size(doc['file_size'])} • {pages_txt}) "
-                f"{render_status_badge(doc['processing_status'])}",
-                unsafe_allow_html=True,
+            pages_txt = (
+                f" • {doc['page_count']} page(s)" if doc.get("page_count") else ""
             )
+            with st.container(border=True):
+                c1, c2 = st.columns([4, 1.5], vertical_alignment="center")
+                with c1:
+                    st.markdown(f"📄 **{doc['original_filename']}**")
+                    st.caption(f"{doc['subject']} • {doc['material_type']}{pages_txt}")
+                with c2:
+                    st.markdown(
+                        render_learning_readiness_badge(doc),
+                        unsafe_allow_html=True,
+                    )
     else:
         st.info("No materials uploaded yet. Add files above, or click **Next** to review your profile.")
 
@@ -524,28 +528,27 @@ def _render_step_4_review(
 
     col_left, col_right = st.columns([1.15, 1])
     with col_left:
-        st.markdown('<div class="em-card">', unsafe_allow_html=True)
-        st.markdown("##### 👤 Student Profile")
-        st.markdown(f"**Name:** {draft_student['name']}")
-        st.markdown(f"**Grade Level:** {draft_student['grade_level']}")
-        if draft_student.get("school_name"):
-            st.markdown(f"**School:** {draft_student['school_name']}")
-        if draft_student.get("curriculum"):
-            st.markdown(f"**Curriculum / Syllabus:** {draft_student['curriculum']}")
-        st.markdown(f"**Difficulty Level:** {draft_student['difficulty_level']}")
-        st.markdown(
-            f"**Study Schedule:** {draft_student['daily_study_duration']} min/day "
-            f"• {draft_student['preferred_break_duration']} min break"
-        )
-        if draft_student.get("learning_goals"):
-            st.markdown(f"**Learning Goals:** {draft_student['learning_goals']}")
+        with st.container(border=True):
+            st.markdown("##### 👤 Student Profile")
+            st.markdown(f"**Name:** {draft_student['name']}")
+            st.markdown(f"**Grade Level:** {draft_student['grade_level']}")
+            if draft_student.get("school_name"):
+                st.markdown(f"**School:** {draft_student['school_name']}")
+            if draft_student.get("curriculum"):
+                st.markdown(f"**Curriculum / Syllabus:** {draft_student['curriculum']}")
+            st.markdown(f"**Difficulty Level:** {draft_student['difficulty_level']}")
+            st.markdown(
+                f"**Study Schedule:** {draft_student['daily_study_duration']} min/day "
+                f"• {draft_student['preferred_break_duration']} min break"
+            )
+            if draft_student.get("learning_goals"):
+                st.markdown(f"**Learning Goals:** {draft_student['learning_goals']}")
 
-        st.markdown("**Subjects:**")
-        render_chip_list(draft_student.get("subjects") or [])
+            st.markdown("**Subjects:**")
+            render_chip_list(draft_student.get("subjects") or [])
 
-        st.markdown("**Learning Preferences:**")
-        render_chip_list(draft_student.get("learning_preferences") or [], variant="teal")
-        st.markdown("</div>", unsafe_allow_html=True)
+            st.markdown("**Learning Preferences:**")
+            render_chip_list(draft_student.get("learning_preferences") or [], variant="teal")
 
         edit_c1, edit_c2 = st.columns(2)
         with edit_c1:
@@ -564,31 +567,28 @@ def _render_step_4_review(
             )
 
     with col_right:
-        st.markdown('<div class="em-card">', unsafe_allow_html=True)
-        st.markdown(f"##### 📚 Uploaded Materials ({stats['total_documents']})")
-        st.markdown(
-            f"- **Processed & ready:** {stats['processed_documents']}\n"
-            f"- **Pending OCR / processing:** {stats['pending_documents']}"
-        )
-        if docs:
-            st.divider()
-            for doc in docs[:8]:
-                st.markdown(
-                    f"**{escape_html(doc['original_filename'])}** "
-                    f"{render_status_badge(doc['processing_status'])}<br/>"
-                    f"<span style='font-size:0.8rem;color:#64748B;'>"
-                    f"{escape_html(doc['subject'])} • {escape_html(doc['material_type'])}"
-                    f"</span>",
-                    unsafe_allow_html=True,
-                )
-            if len(docs) > 8:
-                st.caption(f"+ {len(docs) - 8} more material(s) in library")
-        else:
-            st.caption("No study materials uploaded yet — you can add them anytime from the dashboard.")
-        st.markdown("</div>", unsafe_allow_html=True)
+        with st.container(border=True):
+            st.markdown(f"##### 📚 Study Materials ({stats['total_documents']})")
+            st.markdown(
+                f"- **Ready for Learning:** {stats['processed_documents']}\n"
+                f"- **Needs Attention:** {stats['pending_documents']}"
+            )
+            if docs:
+                st.divider()
+                for doc in docs[:8]:
+                    st.markdown(
+                        f"**{escape_html(doc['original_filename'])}** "
+                        f"{render_learning_readiness_badge(doc)}",
+                        unsafe_allow_html=True,
+                    )
+                    st.caption(f"{doc['subject']} • {doc['material_type']}")
+                if len(docs) > 8:
+                    st.caption(f"+ {len(docs) - 8} more material(s) in library")
+            else:
+                st.caption("No study materials added yet — you can upload them anytime from the dashboard.")
 
         st.button(
-            "Add / Manage Uploads",
+            "Add / Manage Materials",
             use_container_width=True,
             key="onb_s4_edit3",
             on_click=lambda: st.session_state.update({"onboarding_step": 3}),

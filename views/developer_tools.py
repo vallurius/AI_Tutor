@@ -1,4 +1,4 @@
-"""Developer-only RAG Testing and Vector Indexing Diagnostics view (hidden from regular dashboard)."""
+"""Developer-only RAG Testing and Document Extraction Diagnostics view (hidden from students)."""
 
 from __future__ import annotations
 
@@ -12,7 +12,15 @@ from services.llm_service import GroqLLMService
 from services.retrieval_service import RetrievalService
 from services.student_service import ServiceError, StudentService
 from services.vector_store_service import VectorStoreService
-from views.ui_components import escape_html, render_metric_card
+from utils.file_utils import format_file_size
+from views.ui_components import (
+    escape_html,
+    format_display_date,
+    render_document_preview,
+    render_indexing_badge,
+    render_metric_card,
+    render_status_badge,
+)
 
 
 def render_developer_tools(
@@ -22,24 +30,22 @@ def render_developer_tools(
     vector_store: VectorStoreService,
     llm_service: GroqLLMService,
 ) -> None:
-    """Render collapsible developer-only RAG retrieval testing and isolation inspector."""
+    """Render developer-only RAG retrieval testing, isolation check, and document extraction inspector."""
     st.markdown(
-        """
-        <div class="em-hero">
-            <div class="em-hero-kicker">Developer Diagnostics • Internal Only</div>
-            <h1>RAG Retrieval & Vector Index Inspector</h1>
-            <p class="em-hero-meta">
-                Test semantic retrieval, inspect source citations and relevance scores, and verify strict student-level vector isolation.
-                This section is hidden from the regular student dashboard.
-            </p>
-        </div>
-        """,
+        '<div class="em-hero">'
+        '<div class="em-hero-kicker">Developer Diagnostics • Internal Only</div>'
+        '<h1>RAG Retrieval & Document Extraction Inspector</h1>'
+        '<p class="em-hero-meta">'
+        'Validate document text extraction, inspect technical indexing metadata, test semantic retrieval, '
+        'and verify strict student-level isolation. Hidden from student views.'
+        '</p>'
+        '</div>',
         unsafe_allow_html=True,
     )
 
     students = student_service.list_students()
     if not students:
-        st.info("Create at least one student profile and index documents to test RAG retrieval.")
+        st.info("Create at least one student profile and upload materials to use developer diagnostics.")
         return
 
     # Global Vector Store & LLM Usage Stats
@@ -77,23 +83,56 @@ def render_developer_tools(
 
     st.markdown("")
 
-    # Student & Subject Selection
+    # Shared Student Selector across both Developer Tools tabs
     student_map = {s["id"]: s for s in students}
-    c1, c2, c3, c4 = st.columns([1.4, 1.2, 1.1, 0.9])
-    with c1:
-        selected_sid = st.selectbox(
-            "Student Profile",
-            options=list(student_map.keys()),
-            format_func=lambda sid: f"ID {sid}: {student_map[sid]['name']} ({student_map[sid]['grade_level']})",
-            key="dev_rag_student",
-        )
+    selected_sid = st.selectbox(
+        "Inspect Student Profile",
+        options=list(student_map.keys()),
+        format_func=lambda sid: f"ID {sid}: {student_map[sid]['name']} ({student_map[sid]['grade_level']})",
+        key="dev_rag_student",
+    )
     selected_student = student_map[selected_sid]
     student_docs = document_service.list_documents(selected_sid)
+
+    tab_rag, tab_extract = st.tabs(
+        ["🔍 RAG Semantic Retrieval Tester", "📄 Document Extraction & Indexing Inspector"]
+    )
+
+    with tab_rag:
+        _render_rag_tester_tab(
+            selected_sid=selected_sid,
+            selected_student=selected_student,
+            student_docs=student_docs,
+            document_service=document_service,
+            retrieval_service=retrieval_service,
+            vector_store=vector_store,
+            global_vec_stats=global_vec_stats,
+        )
+
+    with tab_extract:
+        _render_extraction_inspector_tab(
+            selected_sid=selected_sid,
+            student_docs=student_docs,
+            vector_store=vector_store,
+        )
+
+
+def _render_rag_tester_tab(
+    selected_sid: int,
+    selected_student: Dict[str, Any],
+    student_docs: List[Dict[str, Any]],
+    document_service: DocumentService,
+    retrieval_service: RetrievalService,
+    vector_store: VectorStoreService,
+    global_vec_stats: Dict[str, Any],
+) -> None:
+    """Semantic retrieval tester with citation inspection and isolation verification."""
     subjects = ["All"] + sorted(
         set(selected_student.get("subjects") or []) | {d["subject"] for d in student_docs}
     )
 
-    with c2:
+    c1, c2, c3 = st.columns([1.3, 1.2, 0.8])
+    with c1:
         selected_subject = st.selectbox(
             "Subject Filter",
             options=subjects,
@@ -103,13 +142,13 @@ def render_developer_tools(
     units = ["All"] + document_service.get_unique_units(
         selected_sid, subject="" if selected_subject == "All" else selected_subject
     )
-    with c3:
+    with c2:
         selected_unit = st.selectbox(
             "Unit Filter",
             options=units,
             key=f"dev_rag_unit_{selected_sid}",
         )
-    with c4:
+    with c3:
         top_k = st.number_input(
             "Top-K",
             min_value=1,
@@ -134,23 +173,23 @@ def render_developer_tools(
             key="dev_rag_excl_ak",
         )
 
-    # Student-specific indexing stats & isolation overview
     student_vec_stats = vector_store.get_collection_stats(
         student_id=selected_sid,
         subject=None if selected_subject == "All" else selected_subject,
     )
     other_vectors = max(
-        0, global_vec_stats["vector_count"] - vector_store.get_collection_stats(student_id=selected_sid)["vector_count"]
+        0,
+        global_vec_stats["vector_count"]
+        - vector_store.get_collection_stats(student_id=selected_sid)["vector_count"],
     )
     st.caption(
-        f"🔒 **Isolation Check:** Selected filter scope contains **{student_vec_stats['vector_count']}** vector chunk(s) "
-        f"for Student ID `{selected_sid}` (**{other_vectors}** chunk(s) belong to other students and are strictly excluded)."
+        f"🔒 **Isolation Check:** Selected scope contains **{student_vec_stats['vector_count']}** vector chunk(s) "
+        f"for Student ID `{selected_sid}` (**{other_vectors}** chunk(s) belong to other students and are excluded)."
     )
 
-    # Sample Retrieval Query Form (No Chatbot — Pure Retrieval Diagnostic)
     query = st.text_input(
         "Semantic Retrieval Query",
-        placeholder="e.g., quadratic formula derivation, Newton's second law, photosynthesis light reactions...",
+        placeholder="e.g., quadratic formula derivation, Newton's second law, photosynthesis...",
         key="dev_rag_query",
     )
 
@@ -175,7 +214,9 @@ def render_developer_tools(
             st.warning(last_res.get("message", "No matching chunks found."))
         else:
             hits = last_res["results"]
-            all_isolated = all(int(h.student_id) == int(last_res["student_id"]) for h in hits)
+            all_isolated = all(
+                int(h.student_id) == int(last_res["student_id"]) for h in hits
+            )
             if all_isolated:
                 st.success(
                     f"✅ {last_res['message']} Verified 100% student-level isolation "
@@ -184,35 +225,76 @@ def render_developer_tools(
             else:
                 st.error("Isolation verification warning: unexpected student ID encountered.")
 
-            st.markdown("##### Grounded Citations")
+            st.markdown("**Grounded Citations**")
             for c in last_res.get("citations") or []:
                 st.markdown(f"- 📄 `{c['formatted']}` ({c['material_type']})")
 
-            st.markdown("##### Retrieved Chunks")
+            st.markdown("**Retrieved Chunks**")
             for idx, hit in enumerate(hits, start=1):
-                ak_badge = (
-                    ' <span class="em-badge em-badge-ocr">Answer Key</span>'
-                    if hit.is_answer_key
-                    else ""
+                with st.container(border=True):
+                    h_l, h_r = st.columns([4, 1])
+                    with h_l:
+                        ak_txt = " • `Answer Key`" if hit.is_answer_key else ""
+                        st.markdown(f"**#{idx} • {hit.citation}**{ak_txt}")
+                        st.caption(
+                            f"Chunk `{hit.chunk_id}` • Student ID `{hit.student_id}` • Subject: {hit.subject}"
+                        )
+                    with h_r:
+                        st.markdown(
+                            f'<span class="em-badge em-badge-processed">Score: {hit.relevance_score:.3f}</span>',
+                            unsafe_allow_html=True,
+                        )
+                    st.markdown(
+                        f'<div class="em-preview-box" style="max-height:180px;">{escape_html(hit.text)}</div>',
+                        unsafe_allow_html=True,
+                    )
+
+
+def _render_extraction_inspector_tab(
+    selected_sid: int,
+    student_docs: List[Dict[str, Any]],
+    vector_store: VectorStoreService,
+) -> None:
+    """Developer-only document metadata, indexing telemetry, and extracted text preview."""
+    if not student_docs:
+        st.info("No documents uploaded for this student yet.")
+        return
+
+    st.caption(
+        f"Inspecting **{len(student_docs)}** uploaded document(s) for Student ID `{selected_sid}`. "
+        "Technical metadata and extracted text previews are restricted to Developer Tools."
+    )
+
+    for doc in student_docs:
+        doc_id = doc["id"]
+        vec_count = vector_store.count_document_vectors(selected_sid, doc_id)
+        with st.container(border=True):
+            c_left, c_right = st.columns([3.5, 1.5])
+            with c_left:
+                st.markdown(f"📄 **{doc['original_filename']}** (Doc ID `{doc_id}`)")
+                st.caption(
+                    f"Subject: {doc['subject']} • Unit: {doc.get('unit_chapter') or '—'} • "
+                    f"Type: {doc['material_type']} • Answer Key: `{doc.get('is_answer_key', False)}`"
                 )
+                st.caption(
+                    f"Size: {format_file_size(doc['file_size'])} • "
+                    f"Pages: {doc.get('page_count') if doc.get('page_count') is not None else 'N/A'} • "
+                    f"Uploaded: {format_display_date(doc['upload_date'])} • "
+                    f"Chunks (DB / Chroma): `{doc.get('chunk_count', 0)}` / `{vec_count}`"
+                )
+                st.caption(
+                    f"Embedding Model: `{doc.get('embedding_model') or '—'}` • "
+                    f"Index Version: `{doc.get('indexing_version') or '—'}` • "
+                    f"SHA-256: `{doc['content_hash'][:16]}…`"
+                )
+                if doc.get("indexing_error"):
+                    st.error(f"Indexing error: {doc['indexing_error']}")
+            with c_right:
                 st.markdown(
-                    f"""
-                    <div class="em-card" style="padding:0.85rem 1rem;">
-                        <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem;">
-                            <div>
-                                <strong>#{idx} • {escape_html(hit.citation)}</strong> {ak_badge}<br/>
-                                <span style="font-size:0.78rem;color:#64748B;">
-                                    Chunk ID: <code>{escape_html(hit.chunk_id)}</code> •
-                                    Student ID: <code>{hit.student_id}</code> •
-                                    Subject: {escape_html(hit.subject)}
-                                </span>
-                            </div>
-                            <div>
-                                <span class="em-badge em-badge-processed">Score: {hit.relevance_score:.3f}</span>
-                            </div>
-                        </div>
-                        <div class="em-preview-box" style="margin-top:0.55rem;max-height:180px;">{escape_html(hit.text)}</div>
-                    </div>
-                    """,
+                    f"{render_status_badge(doc['processing_status'])} "
+                    f"{render_indexing_badge(doc.get('indexing_status', 'not_indexed'))}",
                     unsafe_allow_html=True,
                 )
+
+            with st.expander("👁️ Inspect Extracted Text Preview", expanded=False):
+                render_document_preview(doc, key_prefix=f"dev_extract_{doc_id}")

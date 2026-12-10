@@ -77,6 +77,45 @@ def format_display_date(iso_timestamp: str) -> str:
         return iso_timestamp[:10]
 
 
+LEARNING_READINESS_STATUSES: List[str] = [
+    "Ready for Learning",
+    "Processing Material",
+    "Processing Failed",
+    "Needs Attention",
+]
+
+
+def get_learning_readiness_status(doc: Dict[str, Any]) -> str:
+    """Map internal extraction/indexing state to a student-friendly learning readiness label."""
+    proc = str(doc.get("processing_status") or "")
+    idx = str(doc.get("indexing_status") or "")
+
+    if proc == STATUS_FAILED or idx == INDEX_STATUS_FAILED:
+        return "Processing Failed"
+    if doc.get("requires_ocr") or proc == STATUS_PENDING_OCR or idx == INDEX_STATUS_PENDING_OCR:
+        return "Needs Attention"
+    if proc == STATUS_PENDING or idx == INDEX_STATUS_INDEXING:
+        return "Processing Material"
+    return "Ready for Learning"
+
+
+def render_learning_readiness_badge(doc: Dict[str, Any]) -> str:
+    """Return a single-line HTML status pill using student-friendly learning readiness labels."""
+    label = get_learning_readiness_status(doc)
+    css_class = {
+        "Ready for Learning": "em-badge-processed",
+        "Processing Material": "em-badge-pending",
+        "Processing Failed": "em-badge-failed",
+        "Needs Attention": "em-badge-ocr",
+    }.get(label, "em-badge-neutral")
+    return f'<span class="em-badge {css_class}">{escape_html(label)}</span>'
+
+
+def is_document_ready_for_learning(doc: Dict[str, Any]) -> bool:
+    """Return True when a document has readable content eligible for curriculum analysis."""
+    return get_learning_readiness_status(doc) == "Ready for Learning"
+
+
 def render_status_badge(status: str) -> str:
     """Return an HTML badge pill for a document processing status."""
     label = escape_html(STATUS_LABELS.get(status, status.replace("_", " ").title()))
@@ -245,17 +284,15 @@ def render_stepper(current_step: int) -> None:
 def render_metric_card(
     label: str, value: str, subtitle: str = "", accent: str = ""
 ) -> None:
-    """Render a styled dashboard metric summary card."""
+    """Render a styled dashboard metric summary card with single-line HTML (zero Markdown indent issues)."""
     cls = f"em-metric-card {accent}".strip()
     sub_html = f'<div class="em-metric-sub">{escape_html(subtitle)}</div>' if subtitle else ""
     st.markdown(
-        f"""
-        <div class="{cls}">
-            <div class="em-metric-label">{escape_html(label)}</div>
-            <div class="em-metric-value">{escape_html(value)}</div>
-            {sub_html}
-        </div>
-        """,
+        f'<div class="{cls}">'
+        f'<div class="em-metric-label">{escape_html(label)}</div>'
+        f'<div class="em-metric-value">{escape_html(value)}</div>'
+        f"{sub_html}"
+        f"</div>",
         unsafe_allow_html=True,
     )
 
@@ -395,13 +432,10 @@ def render_upload_widget(
     newly_uploaded: List[Dict[str, Any]] = []
 
     if uploaded_files:
-        st.caption(
-            f"{len(uploaded_files)} file(s) ready to process "
-            f"({format_file_size(sum(f.size for f in uploaded_files))} total)."
-        )
+        st.caption(f"{len(uploaded_files)} file(s) selected and ready to add.")
 
     upload_clicked = st.button(
-        "Upload & Process Materials",
+        "Add Study Materials",
         type="primary",
         disabled=not uploaded_files,
         key=f"{key_prefix}_upload_btn",
@@ -414,11 +448,12 @@ def render_upload_widget(
     if isinstance(flash_data, dict):
         if flash_data.get("success_count", 0) > 0:
             st.success(
-                f"Successfully uploaded and extracted text from {flash_data['success_count']} document(s)!"
+                f"Added {flash_data['success_count']} study material(s) — ready for learning!"
             )
         if flash_data.get("ocr_count", 0) > 0:
             st.info(
-                f"Saved {flash_data['ocr_count']} scanned/image document(s) and marked them as **Pending OCR**."
+                f"Saved {flash_data['ocr_count']} scanned or image file(s). "
+                "These are marked **Needs Attention** until text recognition is added."
             )
         for err in flash_data.get("errors") or []:
             st.error(err)
@@ -441,7 +476,7 @@ def render_upload_widget(
             except ServiceError:
                 pass
 
-        progress_bar = st.progress(0.0, text="Starting document processing...")
+        progress_bar = st.progress(0.0, text="Preparing study materials...")
         success_count = 0
         ocr_count = 0
         errors: List[str] = []
@@ -450,7 +485,7 @@ def render_upload_widget(
         for idx, file_obj in enumerate(uploaded_files, start=1):
             progress_bar.progress(
                 (idx - 0.5) / total,
-                text=f"Processing ({idx}/{total}): {file_obj.name}...",
+                text=f"Preparing ({idx}/{total}): {file_obj.name}...",
             )
             try:
                 raw_bytes = file_obj.getvalue()
@@ -482,7 +517,6 @@ def render_upload_widget(
         progress_bar.empty()
 
         if newly_uploaded:
-            st.session_state[f"{key_prefix}_last_uploaded"] = newly_uploaded
             st.session_state[uploader_counter_key] += 1
             st.session_state[flash_key] = {
                 "success_count": success_count,
@@ -493,26 +527,5 @@ def render_upload_widget(
         else:
             for err in errors:
                 st.error(err)
-
-    # Display immediate extraction preview of most recent uploads in this session
-    recent_batch: List[Dict[str, Any]] = st.session_state.get(
-        f"{key_prefix}_last_uploaded", []
-    )
-    if recent_batch:
-        # Only display items still belonging to active student
-        student_batch = [d for d in recent_batch if d.get("student_id") == student["id"]]
-        if student_batch:
-            with st.expander(
-                f"Latest Upload Preview ({len(student_batch)} file(s))", expanded=True
-            ):
-                for doc in student_batch:
-                    st.markdown(
-                        f"**{escape_html(doc['original_filename'])}** &nbsp; "
-                        f"{render_status_badge(doc['processing_status'])} &nbsp; "
-                        f"• {escape_html(doc['subject'])} • {escape_html(doc['material_type'])}",
-                        unsafe_allow_html=True,
-                    )
-                    render_document_preview(doc, key_prefix=f"{key_prefix}_recent")
-                    st.divider()
 
     return newly_uploaded

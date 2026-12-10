@@ -27,9 +27,8 @@ from views.ui_components import (
     render_ai_consent_panel,
     render_curriculum_status_badge,
     render_guided_pipeline_bar,
-    render_indexing_badge,
+    render_learning_readiness_badge,
     render_metric_card,
-    render_status_badge,
 )
 
 
@@ -53,16 +52,13 @@ def render_processing_status(
     render_guided_pipeline_bar(4 if has_indexed else 3)
 
     st.markdown(
-        f"""
-        <div class="em-hero">
-            <div class="em-hero-kicker">Step 3 & 4 • Local Indexing & AI Curriculum Analysis</div>
-            <h1>Build {escape_html(student['name'])}'s Structured Curriculum</h1>
-            <p class="em-hero-meta">
-                First index uploaded materials locally using <code>all-MiniLM-L6-v2</code> & ChromaDB,
-                then run Groq AI Curriculum Analysis to generate units, topics, formulas, and a learning roadmap.
-            </p>
-        </div>
-        """,
+        f'<div class="em-hero">'
+        f'<div class="em-hero-kicker">Step 3 & 4 • Prepare Materials & Build Curriculum</div>'
+        f'<h1>Build {escape_html(student["name"])}\'s Personalized Curriculum</h1>'
+        f'<p class="em-hero-meta">'
+        f'Prepare your study materials for AI learning and generate a structured curriculum with units, topics, formulas, and a study roadmap.'
+        f'</p>'
+        f'</div>',
         unsafe_allow_html=True,
     )
 
@@ -75,29 +71,29 @@ def render_processing_status(
             st.rerun()
         return
 
-    # Summary strip
+    # Summary strip (student-friendly copy; technical chunk/embedding telemetry stays in Developer Tools)
     m1, m2, m3, m4 = st.columns(4)
     with m1:
-        render_metric_card("Total Materials", str(stats["total_documents"]), "Uploaded files")
+        render_metric_card("Total Materials", str(stats["total_documents"]), "In your library")
     with m2:
         render_metric_card(
-            "Indexed Locally",
+            "Prepared for AI",
             str(stats["indexed_documents"]),
-            f"{stats['total_chunks']} vector chunk(s)",
+            "Ready for semantic search",
             accent="emerald",
         )
     with m3:
         render_metric_card(
-            "Ready to Index",
+            "Waiting to Prepare",
             str(stats["not_indexed_documents"]),
-            "Unindexed text docs",
+            "Ready for preparation",
             accent="teal",
         )
     with m4:
         render_metric_card(
-            "Pending OCR",
+            "Needs Attention",
             str(stats["pending_ocr_documents"]),
-            "Saved for future OCR",
+            "Scans/images awaiting OCR",
             accent="amber",
         )
 
@@ -205,51 +201,42 @@ def render_processing_status(
             progress.empty()
             st.error(str(exc))
 
-    # Document indexing list for selected subject
+    # Document list for selected subject (compact native cards, no technical chunk jargon)
     with st.expander(
-        f"View {selected_subject} Document Indexing Status ({len(subj_docs)} file(s))",
+        f"View {selected_subject} Materials ({len(subj_docs)} file(s))",
         expanded=len(subj_unindexed) > 0,
     ):
         for doc in subj_docs:
-            dc1, dc2 = st.columns([4, 1])
-            ak_tag = (
-                ' <span class="em-badge em-badge-ocr">Answer Key</span>'
-                if doc.get("is_answer_key")
-                else ""
-            )
-            chunks_txt = f"{doc['chunk_count']} chunks" if doc.get("chunk_count") else "0 chunks"
-            err_html = (
-                f"<br/><span style='color:#991B1B;font-size:0.78rem;'>{escape_html(doc['indexing_error'])}</span>"
-                if doc.get("indexing_error")
-                else ""
-            )
-            with dc1:
-                st.markdown(
-                    f"**📄 {escape_html(doc['original_filename'])}** {ak_tag} &nbsp; "
-                    f"{render_status_badge(doc['processing_status'])} "
-                    f"{render_indexing_badge(doc['indexing_status'])}<br/>"
-                    f"<span style='font-size:0.8rem;color:#475569;'>"
-                    f"{escape_html(doc['material_type'])} • {chunks_txt}"
-                    f"</span>{err_html}",
-                    unsafe_allow_html=True,
+            with st.container(border=True):
+                dc1, dc2, dc3 = st.columns([3.8, 1.5, 1.0], vertical_alignment="center")
+                page_txt = (
+                    f" • {doc['page_count']} page(s)" if doc.get("page_count") else ""
                 )
-            with dc2:
-                if doc["indexing_status"] != INDEX_STATUS_PENDING_OCR:
-                    if st.button(
-                        "Reindex",
-                        key=f"proc_reidx_doc_{doc['id']}",
-                        use_container_width=True,
-                    ):
-                        res = indexing_service.index_document(
-                            student_id=sid,
-                            document_id=doc["id"],
-                            force_reindex=True,
-                        )
-                        if res["status"] == INDEX_STATUS_INDEXED:
-                            st.toast(f"Reindexed {doc['original_filename']}", icon="✅")
-                        else:
-                            st.error(res["message"])
-                        st.rerun()
+                with dc1:
+                    st.markdown(f"📄 **{doc['original_filename']}**")
+                    st.caption(f"{doc['material_type']}{page_txt}")
+                with dc2:
+                    st.markdown(
+                        render_learning_readiness_badge(doc),
+                        unsafe_allow_html=True,
+                    )
+                with dc3:
+                    if doc["indexing_status"] != INDEX_STATUS_PENDING_OCR:
+                        if st.button(
+                            "Refresh",
+                            type="secondary",
+                            key=f"proc_reidx_doc_{doc['id']}",
+                        ):
+                            res = indexing_service.index_document(
+                                student_id=sid,
+                                document_id=doc["id"],
+                                force_reindex=True,
+                            )
+                            if res["status"] == INDEX_STATUS_INDEXED:
+                                st.toast(f"Refreshed {doc['original_filename']}", icon="✅")
+                            else:
+                                st.error(res["message"])
+                            st.rerun()
 
     st.divider()
 
@@ -274,24 +261,20 @@ def render_processing_status(
         else "Not analyzed yet"
     )
 
-    st.markdown(
-        f"""
-        <div class="em-card">
-            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem;">
-                <div>
-                    <strong>{escape_html(selected_subject)} Curriculum Status</strong><br/>
-                    <span style="font-size:0.83rem;color:#475569;">
-                        Indexed docs: <strong>{len(subj_indexed)}</strong> •
-                        Pending OCR: <strong>{len(subj_ocr)}</strong> •
-                        Last analyzed: <strong>{escape_html(last_analyzed)}</strong>
-                    </span>
-                </div>
-                <div>{render_curriculum_status_badge(curr_status)}</div>
-            </div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+    with st.container(border=True):
+        st_l, st_r = st.columns([3.5, 1.3], vertical_alignment="center")
+        with st_l:
+            st.markdown(f"**{selected_subject} Curriculum Status**")
+            st.caption(
+                f"Prepared materials: {len(subj_indexed)} • "
+                f"Needs attention: {len(subj_ocr)} • "
+                f"Last analyzed: {last_analyzed}"
+            )
+        with st_r:
+            st.markdown(
+                render_curriculum_status_badge(curr_status),
+                unsafe_allow_html=True,
+            )
 
     groq_ready = is_groq_configured() or curriculum_service.llm.is_configured()
     if not groq_ready:

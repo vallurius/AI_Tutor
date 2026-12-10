@@ -263,10 +263,37 @@ def test_populated_library_and_curriculum_dashboard_render_cleanly(
 
     at.button(key="side_nav_library").click().run()
     assert not at.exception
-    at.button(key=f"btn_prev_{pdf_doc['id']}").click().run()
-    assert not at.exception
+
+    # Verify student Material Library has NO Download or Preview Text actions
+    button_labels = [b.label for b in at.button]
+    assert not any("Download" in lbl for lbl in button_labels)
+    assert not any("Preview Text" in lbl for lbl in button_labels)
+    assert "Edit Details" in button_labels
+    assert "Remove" in button_labels
+
+    # Verify student-friendly readiness badges appear and no code-block HTML leakage occurs
+    rendered_md = " ".join(m.value for m in at.markdown)
+    assert "Ready for Learning" in rendered_md
+    assert "Needs Attention" in rendered_md
+    assert len(at.code) == 0
+
+    # Verify Edit Details and Remove confirmation flow
     at.button(key=f"btn_edit_{pdf_doc['id']}").click().run()
     assert not at.exception
+
+    at.button(key=f"btn_del_{pdf_doc['id']}").click().run()
+    assert not at.exception
+    assert any(b.label == "Confirm Remove" for b in at.button)
+
+    # Verify Continue to Curriculum Analysis button navigates to processing
+    at.button(key="lib_continue_curriculum").click().run()
+    assert not at.exception
+    assert at.session_state["current_page"] == "processing"
+
+    # Verify Developer Tools renders extraction preview & technical metadata cleanly
+    at.button(key="side_nav_dev_rag").click().run()
+    assert not at.exception
+    assert at.session_state["current_page"] == "developer_tools"
 
 
 def test_unfinished_draft_student_remains_visible_and_resumable(

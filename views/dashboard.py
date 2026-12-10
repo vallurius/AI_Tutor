@@ -65,20 +65,16 @@ def render_dashboard(
     )
 
     st.markdown(
-        f"""
-        <div class="em-hero">
-            <div class="em-hero-kicker">
-                {escape_html(student['grade_level'])}{school_part}{curr_part}
-            </div>
-            <h1>Welcome back, {escape_html(student['name'])}!</h1>
-            <p class="em-hero-meta">{goal_line}</p>
-            <div class="em-hero-tags">
-                <span class="em-hero-pill">🎯 {escape_html(student['difficulty_level'])}</span>
-                <span class="em-hero-pill">⏱️ {student['daily_study_duration']}m study / {student['preferred_break_duration']}m break</span>
-                {pref_pills}
-            </div>
-        </div>
-        """,
+        f'<div class="em-hero">'
+        f'<div class="em-hero-kicker">{escape_html(student["grade_level"])}{school_part}{curr_part}</div>'
+        f'<h1>Welcome back, {escape_html(student["name"])}!</h1>'
+        f'<p class="em-hero-meta">{goal_line}</p>'
+        f'<div class="em-hero-tags">'
+        f'<span class="em-hero-pill">🎯 {escape_html(student["difficulty_level"])}</span>'
+        f'<span class="em-hero-pill">⏱️ {student["daily_study_duration"]}m study / {student["preferred_break_duration"]}m break</span>'
+        f'{pref_pills}'
+        f'</div>'
+        f'</div>',
         unsafe_allow_html=True,
     )
 
@@ -214,15 +210,13 @@ def render_dashboard(
                 )
                 with cols[idx]:
                     st.markdown(
-                        f"""
-                        <div class="em-subject-card">
-                            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:0.4rem;">
-                                <div class="em-subject-title">📘 {escape_html(subj)}</div>
-                                {render_curriculum_status_badge(curr_status)}
-                            </div>
-                            <div class="em-subject-count" style="margin-top:0.25rem;">{escape_html(count_label)}</div>
-                        </div>
-                        """,
+                        f'<div class="em-subject-card">'
+                        f'<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:0.4rem;">'
+                        f'<div class="em-subject-title">📘 {escape_html(subj)}</div>'
+                        f'{render_curriculum_status_badge(curr_status)}'
+                        f'</div>'
+                        f'<div class="em-subject-count" style="margin-top:0.25rem;">{escape_html(count_label)}</div>'
+                        f'</div>',
                         unsafe_allow_html=True,
                     )
                     b1, b2, b3 = st.columns(3)

@@ -263,16 +263,16 @@ def render_curriculum_dashboard(
         )
     with r1c2:
         render_metric_card(
-            "Indexed Documents",
+            "Ready for Learning",
             str(doc_stats["indexed_documents"]),
-            f"{doc_stats['total_chunks']} searchable chunks",
+            "Prepared materials",
             accent="emerald",
         )
     with r1c3:
         render_metric_card(
-            "Pending Documents",
+            "Pending Materials",
             str(pending_total),
-            f"{doc_stats['pending_ocr_documents']} OCR • {doc_stats['not_indexed_documents']} unindexed",
+            "Waiting or needs attention",
             accent="amber",
         )
     with r1c4:
@@ -341,18 +341,15 @@ def render_curriculum_dashboard(
 
             with cols[idx]:
                 st.markdown(
-                    f"""
-                    <div class="em-subject-card" style="{border_style}">
-                        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:0.4rem;">
-                            <div class="em-subject-title">📘 {escape_html(subj)}</div>
-                            {render_curriculum_status_badge(status)}
-                        </div>
-                        <div class="em-subject-count" style="margin-top:0.3rem;">
-                            {u_cnt} unit(s) • {t_cnt} topic(s) •
-                            {doc_stats['counts_by_subject'].get(subj, 0)} material(s)
-                        </div>
-                    </div>
-                    """,
+                    f'<div class="em-subject-card" style="{border_style}">'
+                    f'<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:0.4rem;">'
+                    f'<div class="em-subject-title">📘 {escape_html(subj)}</div>'
+                    f'{render_curriculum_status_badge(status)}'
+                    f'</div>'
+                    f'<div class="em-subject-count" style="margin-top:0.3rem;">'
+                    f'{u_cnt} unit(s) • {t_cnt} topic(s) • {doc_stats["counts_by_subject"].get(subj, 0)} material(s)'
+                    f'</div>'
+                    f'</div>',
                     unsafe_allow_html=True,
                 )
                 if status == CURRICULUM_STATUS_NOT_GENERATED:
@@ -546,15 +543,13 @@ def _render_topic_card(topic: TopicModel) -> None:
         badges_html += ' <span class="em-badge em-badge-ocr">Outside Exam Syllabus</span>'
 
     st.markdown(
-        f"""
-        <div class="em-card" style="margin-bottom:0.75rem;">
-            <div class="em-topic-header">
-                <div class="em-topic-title">{escape_html(topic.name)}</div>
-                <div>{badges_html}</div>
-            </div>
-            <div style="font-size:0.9rem;color:#334155;">{escape_html(topic.description or 'No description provided.')}</div>
-        </div>
-        """,
+        f'<div class="em-card" style="margin-bottom:0.75rem;">'
+        f'<div class="em-topic-header">'
+        f'<div class="em-topic-title">{escape_html(topic.name)}</div>'
+        f'<div>{badges_html}</div>'
+        f'</div>'
+        f'<div style="font-size:0.9rem;color:#334155;">{escape_html(topic.description or "No description provided.")}</div>'
+        f'</div>',
         unsafe_allow_html=True,
     )
 

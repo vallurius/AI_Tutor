@@ -2,22 +2,26 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict
+from typing import Any, Dict, List
 
 import streamlit as st
 
-from config import MAX_UPLOAD_SIZE_MB
 from services.document_service import DocumentService
 from services.student_service import StudentService
-from utils.file_utils import format_file_size
 from views.ui_components import (
     escape_html,
-    format_display_date,
+    is_document_ready_for_learning,
     render_guided_pipeline_bar,
-    render_indexing_badge,
-    render_status_badge,
+    render_learning_readiness_badge,
     render_upload_widget,
 )
+
+
+def _format_pages(page_count: Any) -> str:
+    if page_count is None:
+        return ""
+    n = int(page_count)
+    return "1 page" if n == 1 else f"{n} pages"
 
 
 def render_upload_materials(
@@ -30,21 +34,18 @@ def render_upload_materials(
     render_guided_pipeline_bar(2)
 
     st.markdown(
-        f"""
-        <div class="em-hero">
-            <div class="em-hero-kicker">Upload Study Materials • {escape_html(student['name'])}</div>
-            <h1>Add Curriculum Materials to Your Library</h1>
-            <p class="em-hero-meta">
-                Upload PDFs, Word documents, text notes, or photos of worksheets.
-                Text is automatically extracted and preserved page-by-page locally.
-            </p>
-            <div class="em-hero-tags">
-                <span class="em-hero-pill">PDF • DOCX • TXT • PNG • JPG • JPEG</span>
-                <span class="em-hero-pill">Max {MAX_UPLOAD_SIZE_MB} MB per file</span>
-                <span class="em-hero-pill">Automatic duplicate protection</span>
-            </div>
-        </div>
-        """,
+        f'<div class="em-hero">'
+        f'<div class="em-hero-kicker">Upload Study Materials • {escape_html(student["name"])}</div>'
+        f'<h1>Add Your Study Materials</h1>'
+        f'<p class="em-hero-meta">'
+        f'Upload textbooks, class notes, study guides, worksheets, or photos of assignments '
+        f'to build your personalized curriculum.'
+        f'</p>'
+        f'<div class="em-hero-tags">'
+        f'<span class="em-hero-pill">PDF • DOCX • TXT • PNG • JPG • JPEG</span>'
+        f'<span class="em-hero-pill">Stored locally & privately</span>'
+        f'</div>'
+        f'</div>',
         unsafe_allow_html=True,
     )
 
@@ -58,60 +59,66 @@ def render_upload_materials(
 
     st.divider()
 
-    # Recent uploads summary for quick verification
-    recent_docs = document_service.list_documents(student["id"])[:5]
+    all_docs = document_service.list_documents(student["id"])
+    recent_docs = all_docs[:5]
+    ready_docs = [d for d in all_docs if is_document_ready_for_learning(d)]
+
     head_l, head_r = st.columns([3, 1])
     with head_l:
         st.markdown(f"#### Recently Added for {student['name']}")
     with head_r:
-        if st.button("Open Full Library →", use_container_width=True, key="upload_go_lib"):
-            st.session_state["current_page"] = "library"
-            st.rerun()
+        st.button(
+            "Open Full Library →",
+            use_container_width=True,
+            key="upload_go_lib",
+            on_click=lambda: st.session_state.update({"current_page": "library"}),
+        )
 
     if not recent_docs:
-        st.caption("No documents uploaded yet for this student.")
+        st.caption("No study materials added yet for this student.")
     else:
         for doc in recent_docs:
-            pages_info = f"{doc['page_count']} page(s)" if doc.get("page_count") else "—"
-            unit_info = f" • {escape_html(doc['unit_chapter'])}" if doc.get("unit_chapter") else ""
-            st.markdown(
-                f"""
-                <div class="em-card" style="padding: 0.75rem 1rem; margin-bottom: 0.5rem;">
-                    <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem;">
-                        <div>
-                            <strong>📄 {escape_html(doc['original_filename'])}</strong><br/>
-                            <span style="font-size:0.82rem; color:#475569;">
-                                {escape_html(doc['subject'])}{unit_info} • {escape_html(doc['material_type'])}
-                                • {format_file_size(doc['file_size'])} • {pages_info}
-                                • {escape_html(format_display_date(doc['upload_date']))}
-                            </span>
-                        </div>
-                        <div>
-                            {render_status_badge(doc['processing_status'])}
-                            {render_indexing_badge(doc.get('indexing_status', 'not_indexed'))}
-                        </div>
-                    </div>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
+            ext_icon = "🖼️" if doc["file_extension"] in (".png", ".jpg", ".jpeg") else "📄"
+            parts: List[str] = [f"**{doc['subject']}**"]
+            if doc.get("unit_chapter"):
+                parts.append(str(doc["unit_chapter"]))
+            parts.append(str(doc["material_type"]))
+            pg = _format_pages(doc.get("page_count"))
+            if pg:
+                parts.append(pg)
+
+            with st.container(border=True):
+                c1, c2 = st.columns([4.2, 1.4], vertical_alignment="center")
+                with c1:
+                    st.markdown(f"{ext_icon} **{doc['original_filename']}**")
+                    st.caption(" • ".join(parts))
+                with c2:
+                    st.markdown(
+                        render_learning_readiness_badge(doc),
+                        unsafe_allow_html=True,
+                    )
 
     st.divider()
-    nav_l, nav_r = st.columns([1, 1.3])
+    nav_l, nav_r = st.columns([1, 1.4])
     with nav_l:
-        if st.button("← Back to Dashboard", use_container_width=True, key="upload_back_dash"):
-            st.session_state["current_page"] = "dashboard"
-            st.rerun()
+        st.button(
+            "← Back to Dashboard",
+            use_container_width=True,
+            key="upload_back_dash",
+            on_click=lambda: st.session_state.update({"current_page": "dashboard"}),
+        )
     with nav_r:
-        has_docs = len(recent_docs) > 0
-        if st.button(
-            "Continue: Index & Analyze Curriculum →",
+        target_subject = ready_docs[0]["subject"] if ready_docs else None
+        st.button(
+            "✨ Continue to Curriculum Analysis →",
             type="primary",
-            disabled=not has_docs,
+            disabled=not ready_docs,
             use_container_width=True,
             key="upload_continue_processing",
-        ):
-            if recent_docs:
-                st.session_state["processing_preselect_subject"] = recent_docs[0]["subject"]
-            st.session_state["current_page"] = "processing"
-            st.rerun()
+            on_click=lambda s=target_subject: st.session_state.update(
+                {
+                    "processing_preselect_subject": s,
+                    "current_page": "processing",
+                }
+            ),
+        )
