@@ -53,10 +53,10 @@ GROQ_TEMPERATURE: float = float(os.getenv("GROQ_TEMPERATURE", "0.1"))
 GROQ_TIMEOUT_SECONDS: int = int(os.getenv("GROQ_TIMEOUT_SECONDS", "45"))
 GROQ_MAX_RETRIES: int = int(os.getenv("GROQ_MAX_RETRIES", "3"))
 GROQ_MAX_REQUESTS_PER_ANALYSIS: int = int(
-    os.getenv("GROQ_MAX_REQUESTS_PER_ANALYSIS", "12")
+    os.getenv("GROQ_MAX_REQUESTS_PER_ANALYSIS", "20")
 )
 GROQ_MAX_INPUT_CHARS_PER_BATCH: int = int(
-    os.getenv("GROQ_MAX_INPUT_CHARS_PER_BATCH", "14000")
+    os.getenv("GROQ_MAX_INPUT_CHARS_PER_BATCH", "6500")
 )
 
 LLM_MAX_OUTPUT_TOKENS: int = max(256, int(os.getenv("LLM_MAX_OUTPUT_TOKENS", "4096")))

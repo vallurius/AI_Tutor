@@ -21,7 +21,8 @@ STRICT SECURITY & PRIVACY RULES:
 9. Preserve mathematical and scientific notation accurately (use clean LaTeX expressions without wrapping $ delimiters inside the formula expression field, e.g., "y = mx + b" or "\\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}").
 10. If materials are sparse, illegible, or insufficient to form a reliable curriculum, set "insufficient_materials": true and clearly explain why in "material_gaps_or_warnings".
 11. Note any conflicting definitions, formulas, or unit numbering across documents in "inconsistencies".
-12. Respond ONLY with valid JSON matching the requested schema. Do not include markdown fences or extra commentary."""
+12. Keep descriptions concise (1-2 crisp sentences), limit subtopics/learning_objectives/key_concepts/definitions to the most essential 2-5 items per topic, and include at most 2 key source_references per topic so the complete JSON stays compact and never truncates.
+13. Respond ONLY with valid JSON matching the requested schema. Do not include markdown fences or extra commentary."""
 
 
 _INJECTION_PATTERNS = [

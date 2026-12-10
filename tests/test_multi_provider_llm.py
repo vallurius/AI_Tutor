@@ -358,4 +358,4 @@ def test_openai_length_limit_retries_with_higher_output_token_headroom(
     assert res.data.topic == "Polynomials"
     assert len(openai_spy.calls) == 2
     assert openai_spy.calls[0]["max_output_tokens"] == 2048
-    assert openai_spy.calls[1]["max_output_tokens"] == 4096
+    assert openai_spy.calls[1]["max_output_tokens"] == 8192

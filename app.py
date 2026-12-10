@@ -55,7 +55,7 @@ st.set_page_config(
 
 
 _LOGGER = logging.getLogger(__name__)
-_SERVICES_CACHE_VERSION = "3.3-multi-provider"
+_SERVICES_CACHE_VERSION = "3.4-multi-provider"
 
 _USER_SAFE_ERROR_NAMES = {
     "ServiceError",

@@ -367,11 +367,11 @@ class LLMService:
                 # reasoning + JSON exceeds max_completion_tokens. Retry once with higher headroom & brevity hint.
                 if kind == "length_limit" and not length_fallback_tried:
                     length_fallback_tried = True
-                    effective_max_tokens = min(8192, max(effective_max_tokens * 2, 4096))
+                    effective_max_tokens = min(12000, max(effective_max_tokens * 2, 8192))
                     effective_user_prompt = (
                         effective_user_prompt
-                        + "\n\nBREVITY REMINDER: Keep explanations to 1-2 short sentences and steps concise "
-                        "so the complete JSON finishes well within the output token limit."
+                        + "\n\nBREVITY REMINDER: Keep descriptions/explanations to 1-2 short sentences and limit "
+                        "lists to the top 3-4 items so the complete JSON finishes well within the output token limit."
                     )
                     continue
 
