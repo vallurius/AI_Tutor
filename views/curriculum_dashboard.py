@@ -419,11 +419,17 @@ def render_curriculum_dashboard(
         )
     with b3:
         st.button(
-            "🧭 Start Diagnostic Assessment (Coming Soon — Phase 3)",
-            disabled=True,
+            "🧭 Start Diagnostic Assessment →",
+            type="primary",
             use_container_width=True,
-            key="curr_diag_soon",
-            help="Diagnostic assessments and mastery tracking arrive in Phase 3.",
+            key="curr_start_diagnostic",
+            on_click=lambda s=selected_subject: st.session_state.update(
+                {
+                    "assessment_preselect_subject": s,
+                    "assessment_preselect_mode": "Diagnostic Assessment",
+                    "current_page": "assessment_setup",
+                }
+            ),
         )
 
 

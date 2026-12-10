@@ -1,4 +1,4 @@
-"""EduMind AI — Phase 1 & Phase 2 Streamlit Application Entrypoint."""
+"""EduMind AI — Phase 1, Phase 2 & Phase 3 Streamlit Application Entrypoint."""
 
 from __future__ import annotations
 
@@ -10,21 +10,35 @@ import streamlit as st
 import config
 from config import APP_NAME, APP_TAGLINE, ensure_directories
 from database.db_manager import DatabaseManager
+from services.answer_evaluator import AnswerEvaluator
+from services.assessment_service import AssessmentService
 from services.chunking_service import ChunkingService
 from services.curriculum_service import CurriculumService
 from services.document_processor import DocumentProcessor
 from services.document_service import DocumentService
 from services.embedding_service import EmbeddingService
+from services.graph_service import GraphService
 from services.indexing_service import IndexingService
 from services.llm_service import GroqLLMService
+from services.mastery_service import MasteryService
+from services.math_evaluator import MathEvaluator
+from services.mistake_analysis_service import MistakeAnalysisService
+from services.question_generator import QuestionGenerator
+from services.question_validator import QuestionValidator
+from services.recommendation_service import RecommendationService
 from services.retrieval_service import RetrievalService
 from services.student_service import StudentService
 from services.vector_store_service import VectorStoreService
+from views.assessment_history import render_assessment_history
+from views.assessment_results import render_assessment_results
+from views.assessment_session import render_assessment_session
+from views.assessment_setup import render_assessment_setup
 from views.curriculum_dashboard import render_curriculum_dashboard
 from views.curriculum_review import render_curriculum_review
 from views.dashboard import render_dashboard
 from views.developer_tools import render_developer_tools
 from views.material_library import render_material_library
+from views.mistake_review import render_mistake_review
 from views.onboarding import render_onboarding
 from views.processing_status import render_processing_status
 from views.student_profile import render_student_profile
@@ -46,7 +60,7 @@ def _init_services(
     extracted_dir: str,
     vector_db_path: str,
 ) -> Dict[str, Any]:
-    """Initialize local storage, SQLite DB, ChromaDB vector store, and all backend services."""
+    """Initialize local storage, SQLite DB, ChromaDB vector store, and all Phase 1–3 services."""
     db_p = Path(db_path)
     up_p = Path(upload_dir)
     ex_p = Path(extracted_dir)
@@ -106,6 +120,39 @@ def _init_services(
         extracted_dir=ex_p,
         vector_store=vector_store,
     )
+
+    # Phase 3: Assessment, Math, Graph, Mastery & Recommendation Services
+    math_evaluator = MathEvaluator(tolerance=config.NUMERICAL_TOLERANCE)
+    graph_service = GraphService(math_evaluator=math_evaluator)
+    question_validator = QuestionValidator(
+        math_evaluator=math_evaluator,
+        graph_service=graph_service,
+    )
+    question_generator = QuestionGenerator(
+        db_manager=db_manager,
+        llm_service=llm_service,
+        retrieval_service=retrieval_service,
+        validator=question_validator,
+        batch_size=config.QUESTION_BATCH_SIZE,
+    )
+    answer_evaluator = AnswerEvaluator(
+        math_evaluator=math_evaluator,
+        llm_service=llm_service,
+    )
+    mistake_service = MistakeAnalysisService(llm_service=llm_service)
+    mastery_service = MasteryService(
+        min_questions_for_classification=config.MASTERY_MIN_QUESTIONS
+    )
+    recommendation_service = RecommendationService()
+    assessment_service = AssessmentService(
+        db_manager=db_manager,
+        question_generator=question_generator,
+        answer_evaluator=answer_evaluator,
+        mistake_service=mistake_service,
+        mastery_service=mastery_service,
+        recommendation_service=recommendation_service,
+    )
+
     return {
         "db": db_manager,
         "vector_store": vector_store,
@@ -117,6 +164,8 @@ def _init_services(
         "curriculum": curriculum_service,
         "student": student_service,
         "document": document_service,
+        "graph": graph_service,
+        "assessment": assessment_service,
     }
 
 
@@ -127,12 +176,10 @@ def _render_sidebar(
     """Render branded navigation sidebar with multi-student switcher and collapsible dev tools."""
     with st.sidebar:
         st.markdown(
-            f"""
-            <div class="em-brand-box">
-                <div class="em-brand-title">🎓 {escape_html(APP_NAME)}</div>
-                <div class="em-brand-sub">{escape_html(APP_TAGLINE)}</div>
-            </div>
-            """,
+            f'<div class="em-brand-box">'
+            f'<div class="em-brand-title">🎓 {escape_html(APP_NAME)}</div>'
+            f'<div class="em-brand-sub">{escape_html(APP_TAGLINE)}</div>'
+            f'</div>',
             unsafe_allow_html=True,
         )
 
@@ -171,7 +218,13 @@ def _render_sidebar(
                 chosen_student = student_map[chosen_id]
                 st.session_state["active_student_id"] = chosen_id
                 st.query_params["student_id"] = str(chosen_id)
-                st.session_state.pop("curriculum_selected_subject", None)
+                for stale_key in (
+                    "curriculum_selected_subject",
+                    "active_assessment_id",
+                    "results_assessment_id",
+                    "review_assessment_id",
+                ):
+                    st.session_state.pop(stale_key, None)
                 if chosen_student["onboarding_completed"]:
                     st.session_state["current_page"] = "dashboard"
                     st.session_state.pop("onboarding_student_id", None)
@@ -187,14 +240,17 @@ def _render_sidebar(
         current_page = st.session_state.get("current_page", "onboarding")
 
         if active_student is not None:
-            st.markdown("##### Workspace")
+            st.markdown("##### Learning Workspace")
             nav_items = [
                 ("dashboard", "🏠 Dashboard"),
                 ("upload", "📤 Upload Materials"),
-                ("processing", "⚡ Index & Analyze"),
-                ("curriculum_dashboard", "🗺️ Curriculum Dashboard"),
-                ("curriculum_review", "✏️ Review & Edit Curriculum"),
                 ("library", "📚 Study Material Library"),
+                ("processing", "⚡ Curriculum Analysis"),
+                ("curriculum_dashboard", "🗺️ Curriculum Dashboard"),
+                ("curriculum_review", "✏️ Edit Curriculum"),
+                ("assessment_setup", "🧭 Take Assessment"),
+                ("mistake_review", "🔍 Review Mistakes"),
+                ("assessment_history", "📊 My Progress"),
                 ("profile", "👤 Manage Profile"),
             ]
             for page_key, label in nav_items:
@@ -223,19 +279,19 @@ def _render_sidebar(
 
         st.markdown("")
         with st.expander("🛠️ Developer Tools", expanded=False):
-            st.caption("Internal RAG retrieval & vector index inspector.")
-            if st.button(
-                "Open RAG Testing Interface",
+            st.caption("Internal RAG, OCR & Assessment diagnostics.")
+            st.button(
+                "Open Developer Diagnostics",
                 use_container_width=True,
                 key="side_nav_dev_rag",
-            ):
-                st.session_state["current_page"] = "developer_tools"
-                st.rerun()
+                on_click=lambda: st.session_state.update(
+                    {"current_page": "developer_tools"}
+                ),
+            )
 
         st.caption(
-            "🔒 **Local Embeddings • Consent-Gated AI**\n\n"
-            "Embeddings & vector search stay on your device. "
-            "Academic excerpts are sent to Groq only after explicit consent."
+            "🔒 **Local Storage • Consent-Gated AI**\n\n"
+            "Student profiles, materials, OCR, and embeddings stay local."
         )
 
 
@@ -255,10 +311,12 @@ def main() -> None:
     curriculum_service: CurriculumService = services["curriculum"]
     vector_store: VectorStoreService = services["vector_store"]
     llm_service: GroqLLMService = services["llm"]
+    graph_service: GraphService = services["graph"]
+    assessment_service: AssessmentService = services["assessment"]
 
     all_students = student_service.list_students()
 
-    # Restore active student across browser refreshes via URL query parameter if available
+    # Restore active student across browser refreshes via URL query parameter
     if st.session_state.get("active_student_id") is None:
         qp_sid = st.query_params.get("student_id")
         if qp_sid:
@@ -295,7 +353,6 @@ def main() -> None:
 
     current_page: str = st.session_state["current_page"]
 
-    # Guard student workspace routes when no active student is selected
     if current_page not in ("onboarding", "developer_tools") and active_student is None:
         current_page = "onboarding"
         st.session_state["current_page"] = "onboarding"
@@ -350,6 +407,35 @@ def main() -> None:
             render_material_library(
                 student=active_student,
                 document_service=document_service,
+            )
+        elif current_page == "assessment_setup" and active_student is not None:
+            render_assessment_setup(
+                student=active_student,
+                student_service=student_service,
+                curriculum_service=curriculum_service,
+                assessment_service=assessment_service,
+            )
+        elif current_page == "assessment_session" and active_student is not None:
+            render_assessment_session(
+                student=active_student,
+                assessment_service=assessment_service,
+                graph_service=graph_service,
+            )
+        elif current_page == "assessment_results" and active_student is not None:
+            render_assessment_results(
+                student=active_student,
+                assessment_service=assessment_service,
+            )
+        elif current_page == "mistake_review" and active_student is not None:
+            render_mistake_review(
+                student=active_student,
+                assessment_service=assessment_service,
+                graph_service=graph_service,
+            )
+        elif current_page == "assessment_history" and active_student is not None:
+            render_assessment_history(
+                student=active_student,
+                assessment_service=assessment_service,
             )
         elif current_page == "developer_tools":
             render_developer_tools(

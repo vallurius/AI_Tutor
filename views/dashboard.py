@@ -121,55 +121,96 @@ def render_dashboard(
             accent="amber",
         )
 
-    # Quick Workspace Navigation Actions
+    # Student Learning Actions (Phase 3 Focused Navigation)
     st.markdown(
-        """
-        <div class="em-section-header">
-            <div>
-                <div class="em-section-title">Quick Actions</div>
-                <div class="em-section-sub">Manage your learning profile and curriculum resources</div>
-            </div>
-        </div>
-        """,
+        '<div class="em-section-header"><div>'
+        '<div class="em-section-title">Learning Hub</div>'
+        '<div class="em-section-sub">Continue learning, check your understanding, or review past mistakes</div>'
+        '</div></div>',
         unsafe_allow_html=True,
     )
 
-    nav1, nav2, nav3, nav4 = st.columns(4)
-    with nav1:
-        if st.button(
-            "👤 Manage Profile",
-            use_container_width=True,
-            key="dash_nav_profile",
-        ):
-            st.session_state["current_page"] = "profile"
-            st.rerun()
-    with nav2:
-        if st.button(
-            "📤 Upload Materials",
+    lh1, lh2, lh3, lh4, lh5 = st.columns(5)
+    with lh1:
+        st.button(
+            "🗺️ Continue Learning",
             type="primary",
             use_container_width=True,
-            key="dash_nav_upload",
-        ):
-            st.session_state.pop("upload_preselect_subject", None)
-            st.session_state["current_page"] = "upload"
-            st.rerun()
-    with nav3:
-        if st.button(
-            "🗺️ AI Curriculum",
-            use_container_width=True,
             key="dash_nav_curriculum",
-        ):
-            st.session_state["current_page"] = "curriculum_dashboard"
-            st.rerun()
-    with nav4:
-        if st.button(
+            on_click=lambda: st.session_state.update(
+                {"current_page": "curriculum_dashboard"}
+            ),
+        )
+    with lh2:
+        st.button(
+            "🧭 Take Assessment",
+            use_container_width=True,
+            key="dash_nav_assess",
+            on_click=lambda: st.session_state.update(
+                {
+                    "assessment_preselect_mode": "Diagnostic Assessment",
+                    "current_page": "assessment_setup",
+                }
+            ),
+        )
+    with lh3:
+        st.button(
+            "⚡ Practice Questions",
+            use_container_width=True,
+            key="dash_nav_practice",
+            on_click=lambda: st.session_state.update(
+                {
+                    "assessment_preselect_mode": "Practice Quiz",
+                    "current_page": "assessment_setup",
+                }
+            ),
+        )
+    with lh4:
+        st.button(
+            "🔍 Review Mistakes",
+            use_container_width=True,
+            key="dash_nav_mistakes",
+            on_click=lambda: st.session_state.update({"current_page": "mistake_review"}),
+        )
+    with lh5:
+        st.button(
+            "📊 My Progress",
+            use_container_width=True,
+            key="dash_nav_progress",
+            on_click=lambda: st.session_state.update(
+                {"current_page": "assessment_history"}
+            ),
+        )
+
+    # Workspace Management Row
+    w1, w2, w3 = st.columns(3)
+    with w1:
+        st.button(
+            "📤 Upload Materials",
+            use_container_width=True,
+            key="dash_nav_upload",
+            on_click=lambda: (
+                st.session_state.pop("upload_preselect_subject", None),
+                st.session_state.update({"current_page": "upload"}),
+            ),
+        )
+    with w2:
+        st.button(
             "📚 Study Material Library",
             use_container_width=True,
             key="dash_nav_library",
-        ):
-            st.session_state.pop("library_preselect_subject", None)
-            st.session_state["current_page"] = "library"
-            st.rerun()
+            on_click=lambda: (
+                st.session_state.pop("library_preselect_subject", None),
+                st.session_state.update({"current_page": "library"}),
+            ),
+        )
+    with w3:
+        st.button(
+            "👤 Manage Profile",
+            use_container_width=True,
+            key="dash_nav_profile",
+            on_click=lambda: st.session_state.update({"current_page": "profile"}),
+        )
 
     # Subject Cards Section
     st.markdown(

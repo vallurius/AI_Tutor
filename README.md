@@ -1,9 +1,10 @@
-# EduMind AI — Adaptive Learning Tutor (Phase 1 & Phase 2)
+# EduMind AI — Adaptive Learning Tutor (Phases 1–3)
 
-**EduMind AI** is a local-first, privacy-conscious Adaptive Learning Tutor built with Python, Streamlit, SQLite, local `sentence-transformers` embeddings, ChromaDB, LangChain, and Groq.
+**EduMind AI** is a local-first, privacy-conscious Adaptive Learning Tutor built with Python, Streamlit, SQLite, local `sentence-transformers` embeddings, local RapidOCR, ChromaDB, SymPy, Plotly, LangChain, and Groq.
 
-- **Phase 1**: Multi-student profile management, guided onboarding, local PDF/DOCX/TXT/image upload & page-preserving extraction, SHA-256 deduplication, student-isolated Study Material Library, and Student Dashboard.
-- **Phase 2**: Local document chunking & `sentence-transformers/all-MiniLM-L6-v2` embeddings, persistent ChromaDB vector storage with strict student isolation, reusable RAG semantic retrieval, consent-gated Groq AI Curriculum Analysis with Pydantic validation & batch checkpointing, interactive Plotly Learning Roadmap, Curriculum Review/Editing (preserving manual edits across regenerations), and a hidden Developer RAG Testing Interface.
+- **Phase 1**: Multi-student profile management, guided onboarding, local PDF/DOCX/TXT/image upload & extraction (plus local RapidOCR), SHA-256 deduplication, student-isolated Study Material Library, and Student Dashboard.
+- **Phase 2**: Local document chunking & `sentence-transformers/all-MiniLM-L6-v2` embeddings, persistent ChromaDB vector storage with strict student isolation, reusable RAG retrieval, consent-gated Groq AI Curriculum Analysis with Pydantic validation & batch checkpointing, interactive Plotly Learning Roadmap, and Curriculum Review/Editing.
+- **Phase 3**: Curriculum-grounded **Diagnostic Assessment & Practice Quiz** engine with RAG question generation, Pydantic + SymPy validation, programmatic Plotly math/inequality/number-line graphs, distraction-free single-question UI with pause/resume & persistence, deterministic SymPy + rubric hybrid grading, batched mistake analysis, preliminary topic mastery scoring (3+ independent questions minimum), visual Results Dashboard, Review My Mistakes, prioritized prerequisite-first recommendations, Assessment History comparison, and extended Developer Diagnostics.
 
 ---
 
@@ -103,6 +104,9 @@ Required / configurable variables:
 | `CHUNK_OVERLAP` | `150` | Overlap between consecutive chunks |
 | `VECTOR_DB_PATH` | `storage/vector_db` | Persistent ChromaDB directory |
 | `DATABASE_PATH` | `storage/edumind.db` | Local SQLite database file |
+| `QUESTION_BATCH_SIZE` | `5` | Questions generated per Groq batch |
+| `NUMERICAL_TOLERANCE` | `0.001` | Relative/absolute tolerance for SymPy numerical grading |
+| `MASTERY_MIN_QUESTIONS` | `3` | Minimum independent questions per topic before assigning mastery band |
 
 ---
 

@@ -94,8 +94,12 @@ def render_developer_tools(
     selected_student = student_map[selected_sid]
     student_docs = document_service.list_documents(selected_sid)
 
-    tab_rag, tab_extract = st.tabs(
-        ["🔍 RAG Semantic Retrieval Tester", "📄 Document Extraction & Indexing Inspector"]
+    tab_rag, tab_extract, tab_assess = st.tabs(
+        [
+            "🔍 RAG Semantic Retrieval Tester",
+            "📄 Document Extraction & Indexing Inspector",
+            "🧪 Assessment & Question Diagnostics",
+        ]
     )
 
     with tab_rag:
@@ -114,6 +118,12 @@ def render_developer_tools(
             selected_sid=selected_sid,
             student_docs=student_docs,
             vector_store=vector_store,
+        )
+
+    with tab_assess:
+        _render_assessment_diagnostics_tab(
+            selected_sid=selected_sid,
+            db_manager=document_service.db,
         )
 
 
@@ -310,3 +320,76 @@ def _render_extraction_inspector_tab(
 
             with st.expander("👁️ Inspect Extracted Text Preview", expanded=False):
                 render_document_preview(doc, key_prefix=f"dev_extract_{doc_id}")
+
+
+def _render_assessment_diagnostics_tab(
+    selected_sid: int,
+    db_manager: Any,
+) -> None:
+    """Developer-only question cache, validation notes, generation logs, and answer evaluation telemetry."""
+    q_stats = db_manager.get_question_bank_stats(student_id=selected_sid)
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("Cached Questions", str(q_stats["total_questions"]))
+    c2.metric("Validated", str(q_stats["valid_questions"]))
+    c3.metric("Rejected", str(q_stats["rejected_questions"]))
+    c4.metric("Total Reuses", str(q_stats["total_reuses"]))
+
+    st.markdown("##### Recent Question Generation Logs")
+    logs = db_manager.list_question_generation_logs(student_id=selected_sid, limit=10)
+    if not logs:
+        st.caption("No question generation runs recorded yet for this student.")
+    else:
+        for log in logs:
+            with st.container(border=True):
+                st.markdown(
+                    f"**{log['subject']}** (`{log['status']}`) — "
+                    f"Requested: {log['requested_count']} • Valid: {log['valid_count']} • Rejected: {log['rejected_count']}"
+                )
+                if log.get("error_message"):
+                    st.caption(f"Notes: {log['error_message']}")
+
+    st.markdown("##### Assessment Scoring & Answer Evaluation Details")
+    assessments = db_manager.list_assessments(selected_sid)
+    if not assessments:
+        st.caption("No assessments recorded yet for this student.")
+        return
+
+    a_map = {a["id"]: a for a in assessments}
+    chosen_aid = st.selectbox(
+        "Inspect Assessment Session",
+        options=list(a_map.keys()),
+        format_func=lambda aid: f"#{aid} • {a_map[aid]['subject']} ({a_map[aid]['mode']}) [{a_map[aid]['status']}]",
+        key=f"dev_assess_select_{selected_sid}",
+    )
+    chosen = a_map[chosen_aid]
+    questions = db_manager.get_questions_by_ids(chosen["question_ids"], selected_sid)
+    answers = {
+        a["question_id"]: a
+        for a in db_manager.list_assessment_answers(chosen_aid, selected_sid)
+    }
+
+    for idx, q in enumerate(questions, start=1):
+        ans = answers.get(q["question_id"])
+        with st.expander(
+            f"Q{idx} [{q['question_type']}] • {q['topic_name']} • Validation: {q['validation_status']}",
+            expanded=False,
+        ):
+            st.markdown(f"**Question:** {q['question_text']}")
+            st.markdown(f"**Correct Answer:** `{q['correct_answer']}` | **Graph Spec:** `{bool(q.get('graph_spec'))}`")
+            if q.get("validation_notes"):
+                st.caption(f"Validation notes: {q['validation_notes']}")
+            if q.get("source_references"):
+                st.caption(f"RAG Sources: {q['source_references']}")
+            if ans:
+                st.markdown(
+                    f"**Student Answer:** `{ans['student_answer']}` • "
+                    f"**Correct:** `{ans['is_correct']}` • "
+                    f"**Independent:** `{ans['independent_correct']}` • "
+                    f"**Hint Used:** `{ans['hint_used']}` • "
+                    f"**Attempts:** `{ans['attempt_count']}`"
+                )
+                st.caption(
+                    f"Eval Method: `{ans['evaluation_method']}` • "
+                    f"Confidence: `{ans['evaluation_confidence']}` • "
+                    f"Needs Review: `{ans['needs_review']}`"
+                )

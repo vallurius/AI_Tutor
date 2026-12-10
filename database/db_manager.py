@@ -266,6 +266,189 @@ class DatabaseManager:
                     ON curriculum_prerequisites(topic_id);
                 CREATE INDEX IF NOT EXISTS idx_curr_sources_topic
                     ON curriculum_source_references(topic_id);
+
+                -- Phase 3: Diagnostic Assessments, Question Bank, Attempts, Mastery & Mistakes
+                CREATE TABLE IF NOT EXISTS question_bank (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    question_uid TEXT NOT NULL UNIQUE,
+                    student_id INTEGER NOT NULL,
+                    subject TEXT NOT NULL,
+                    unit_id TEXT NOT NULL DEFAULT '',
+                    unit_name TEXT NOT NULL DEFAULT '',
+                    topic_id TEXT NOT NULL DEFAULT '',
+                    topic_name TEXT NOT NULL DEFAULT '',
+                    learning_objective TEXT NOT NULL DEFAULT '',
+                    question_type TEXT NOT NULL,
+                    question_text TEXT NOT NULL,
+                    question_hash TEXT NOT NULL,
+                    answer_options_json TEXT NOT NULL DEFAULT '[]',
+                    correct_answer TEXT NOT NULL,
+                    accepted_alternatives_json TEXT NOT NULL DEFAULT '[]',
+                    explanation TEXT NOT NULL DEFAULT '',
+                    step_by_step_json TEXT NOT NULL DEFAULT '[]',
+                    difficulty_level TEXT NOT NULL DEFAULT 'Intermediate',
+                    estimated_seconds INTEGER NOT NULL DEFAULT 60,
+                    hint TEXT NOT NULL DEFAULT '',
+                    common_misconception TEXT NOT NULL DEFAULT '',
+                    source_references_json TEXT NOT NULL DEFAULT '[]',
+                    graph_spec_json TEXT NOT NULL DEFAULT '',
+                    validation_status TEXT NOT NULL DEFAULT 'valid',
+                    validation_notes_json TEXT NOT NULL DEFAULT '[]',
+                    times_used INTEGER NOT NULL DEFAULT 0,
+                    created_at TEXT NOT NULL,
+                    FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE
+                );
+
+                CREATE TABLE IF NOT EXISTS assessments (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    student_id INTEGER NOT NULL,
+                    subject TEXT NOT NULL,
+                    mode TEXT NOT NULL,
+                    selected_units_json TEXT NOT NULL DEFAULT '[]',
+                    selected_topics_json TEXT NOT NULL DEFAULT '[]',
+                    requested_question_count INTEGER NOT NULL DEFAULT 10,
+                    difficulty_setting TEXT NOT NULL DEFAULT 'Automatically selected',
+                    question_format TEXT NOT NULL DEFAULT 'Mixed (Recommended)',
+                    time_limit_minutes INTEGER,
+                    status TEXT NOT NULL DEFAULT 'in_progress',
+                    current_question_index INTEGER NOT NULL DEFAULT 0,
+                    elapsed_seconds INTEGER NOT NULL DEFAULT 0,
+                    question_ids_json TEXT NOT NULL DEFAULT '[]',
+                    score_percentage REAL,
+                    correct_count INTEGER NOT NULL DEFAULT 0,
+                    incorrect_count INTEGER NOT NULL DEFAULT 0,
+                    skipped_count INTEGER NOT NULL DEFAULT 0,
+                    summary_json TEXT NOT NULL DEFAULT '{}',
+                    recommendations_json TEXT NOT NULL DEFAULT '[]',
+                    started_at TEXT NOT NULL,
+                    paused_at TEXT NOT NULL DEFAULT '',
+                    completed_at TEXT NOT NULL DEFAULT '',
+                    updated_at TEXT NOT NULL,
+                    FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE
+                );
+
+                CREATE TABLE IF NOT EXISTS assessment_answers (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    assessment_id INTEGER NOT NULL,
+                    student_id INTEGER NOT NULL,
+                    question_uid TEXT NOT NULL,
+                    student_answer TEXT NOT NULL DEFAULT '',
+                    correct_answer TEXT NOT NULL DEFAULT '',
+                    is_correct INTEGER NOT NULL DEFAULT 0,
+                    is_skipped INTEGER NOT NULL DEFAULT 0,
+                    partial_credit REAL NOT NULL DEFAULT 0.0,
+                    attempt_count INTEGER NOT NULL DEFAULT 1,
+                    independent_correct INTEGER NOT NULL DEFAULT 0,
+                    hint_used INTEGER NOT NULL DEFAULT 0,
+                    time_taken_seconds REAL NOT NULL DEFAULT 0.0,
+                    topic_id TEXT NOT NULL DEFAULT '',
+                    difficulty_level TEXT NOT NULL DEFAULT 'Intermediate',
+                    evaluation_method TEXT NOT NULL DEFAULT 'deterministic',
+                    evaluation_confidence REAL NOT NULL DEFAULT 1.0,
+                    needs_review INTEGER NOT NULL DEFAULT 0,
+                    feedback TEXT NOT NULL DEFAULT '',
+                    detected_error_hint TEXT NOT NULL DEFAULT '',
+                    submitted_at TEXT NOT NULL,
+                    FOREIGN KEY (assessment_id) REFERENCES assessments(id) ON DELETE CASCADE,
+                    FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE,
+                    UNIQUE (assessment_id, question_uid)
+                );
+
+                CREATE TABLE IF NOT EXISTS assessment_attempts (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    assessment_id INTEGER NOT NULL,
+                    student_id INTEGER NOT NULL,
+                    question_uid TEXT NOT NULL,
+                    attempt_number INTEGER NOT NULL DEFAULT 1,
+                    student_answer TEXT NOT NULL DEFAULT '',
+                    is_correct INTEGER NOT NULL DEFAULT 0,
+                    partial_credit REAL NOT NULL DEFAULT 0.0,
+                    hint_used INTEGER NOT NULL DEFAULT 0,
+                    is_retry INTEGER NOT NULL DEFAULT 0,
+                    time_taken_seconds REAL NOT NULL DEFAULT 0.0,
+                    evaluation_method TEXT NOT NULL DEFAULT 'deterministic',
+                    evaluation_confidence REAL NOT NULL DEFAULT 1.0,
+                    created_at TEXT NOT NULL,
+                    FOREIGN KEY (assessment_id) REFERENCES assessments(id) ON DELETE CASCADE,
+                    FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE
+                );
+
+                CREATE TABLE IF NOT EXISTS topic_mastery (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    student_id INTEGER NOT NULL,
+                    subject TEXT NOT NULL,
+                    unit_id TEXT NOT NULL DEFAULT '',
+                    unit_name TEXT NOT NULL DEFAULT '',
+                    topic_id TEXT NOT NULL,
+                    topic_name TEXT NOT NULL DEFAULT '',
+                    mastery_percentage REAL,
+                    mastery_category TEXT NOT NULL DEFAULT 'Not Assessed',
+                    independent_correct INTEGER NOT NULL DEFAULT 0,
+                    independent_attempted INTEGER NOT NULL DEFAULT 0,
+                    hinted_correct INTEGER NOT NULL DEFAULT 0,
+                    retry_correct INTEGER NOT NULL DEFAULT 0,
+                    total_attempted INTEGER NOT NULL DEFAULT 0,
+                    weighted_score REAL NOT NULL DEFAULT 0.0,
+                    last_assessment_id INTEGER,
+                    updated_at TEXT NOT NULL,
+                    FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE,
+                    UNIQUE (student_id, subject, topic_id)
+                );
+
+                CREATE TABLE IF NOT EXISTS mistake_analyses (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    assessment_id INTEGER NOT NULL,
+                    student_id INTEGER NOT NULL,
+                    question_uid TEXT NOT NULL,
+                    topic_id TEXT NOT NULL DEFAULT '',
+                    topic_name TEXT NOT NULL DEFAULT '',
+                    mistake_category TEXT NOT NULL,
+                    evidence_basis TEXT NOT NULL DEFAULT 'single_response_limited',
+                    explanation TEXT NOT NULL DEFAULT '',
+                    relevant_concept TEXT NOT NULL DEFAULT '',
+                    recommended_action TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    FOREIGN KEY (assessment_id) REFERENCES assessments(id) ON DELETE CASCADE,
+                    FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE
+                );
+
+                CREATE TABLE IF NOT EXISTS question_generation_logs (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    student_id INTEGER NOT NULL,
+                    subject TEXT NOT NULL,
+                    batch_key TEXT NOT NULL DEFAULT '',
+                    status TEXT NOT NULL,
+                    requested_count INTEGER NOT NULL DEFAULT 0,
+                    valid_count INTEGER NOT NULL DEFAULT 0,
+                    rejected_count INTEGER NOT NULL DEFAULT 0,
+                    error_message TEXT NOT NULL DEFAULT '',
+                    details_json TEXT NOT NULL DEFAULT '{}',
+                    created_at TEXT NOT NULL,
+                    FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE
+                );
+
+                CREATE TABLE IF NOT EXISTS assessment_generation_checkpoints (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    student_id INTEGER NOT NULL,
+                    subject TEXT NOT NULL,
+                    plan_fingerprint TEXT NOT NULL,
+                    batch_index INTEGER NOT NULL,
+                    question_ids_json TEXT NOT NULL DEFAULT '[]',
+                    created_at TEXT NOT NULL,
+                    FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE,
+                    UNIQUE (student_id, subject, plan_fingerprint, batch_index)
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_qbank_student_subj_topic
+                    ON question_bank(student_id, subject, topic_id);
+                CREATE INDEX IF NOT EXISTS idx_assessments_student
+                    ON assessments(student_id, subject, status);
+                CREATE INDEX IF NOT EXISTS idx_answers_assessment
+                    ON assessment_answers(assessment_id);
+                CREATE INDEX IF NOT EXISTS idx_mastery_student_subj
+                    ON topic_mastery(student_id, subject);
+                CREATE INDEX IF NOT EXISTS idx_mistakes_assessment
+                    ON mistake_analyses(assessment_id);
                 """
             )
 
@@ -1492,3 +1675,813 @@ class DatabaseManager:
             "completion_tokens": int(row["completion_tokens"] or 0),
             "total_tokens": int(row["total_tokens"] or 0),
         }
+
+    # ------------------------------------------------------------------
+    # Phase 3: Question Bank, Assessments, Answers, Mastery & Mistakes
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _row_to_question_dict(row: sqlite3.Row) -> Dict[str, Any]:
+        graph_raw = row["graph_spec_json"] or ""
+        return {
+            "question_id": str(row["question_uid"]),
+            "student_id": int(row["student_id"]),
+            "subject": str(row["subject"]),
+            "unit_id": str(row["unit_id"] or ""),
+            "unit_name": str(row["unit_name"] or ""),
+            "topic_id": str(row["topic_id"] or ""),
+            "topic_name": str(row["topic_name"] or ""),
+            "learning_objective": str(row["learning_objective"] or ""),
+            "question_type": str(row["question_type"]),
+            "question_text": str(row["question_text"]),
+            "question_hash": str(row["question_hash"]),
+            "answer_options": json.loads(row["answer_options_json"] or "[]"),
+            "correct_answer": str(row["correct_answer"]),
+            "accepted_alternative_answers": json.loads(
+                row["accepted_alternatives_json"] or "[]"
+            ),
+            "explanation": str(row["explanation"] or ""),
+            "step_by_step_solution": json.loads(row["step_by_step_json"] or "[]"),
+            "difficulty_level": str(row["difficulty_level"]),
+            "estimated_completion_seconds": int(row["estimated_seconds"] or 60),
+            "hint": str(row["hint"] or ""),
+            "common_misconception": str(row["common_misconception"] or ""),
+            "source_references": json.loads(row["source_references_json"] or "[]"),
+            "graph_spec": json.loads(graph_raw) if graph_raw else None,
+            "validation_status": str(row["validation_status"]),
+            "validation_notes": json.loads(row["validation_notes_json"] or "[]"),
+            "times_used": int(row["times_used"] or 0),
+            "created_at": str(row["created_at"]),
+        }
+
+    def save_question(self, q_data: Dict[str, Any]) -> Dict[str, Any]:
+        """Persist a validated question in the student-isolated question bank."""
+        now = _utc_now_iso()
+        graph_json = (
+            json.dumps(q_data["graph_spec"], ensure_ascii=False)
+            if q_data.get("graph_spec")
+            else ""
+        )
+        with self.get_connection() as conn:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO question_bank (
+                    question_uid, student_id, subject, unit_id, unit_name,
+                    topic_id, topic_name, learning_objective, question_type,
+                    question_text, question_hash, answer_options_json,
+                    correct_answer, accepted_alternatives_json, explanation,
+                    step_by_step_json, difficulty_level, estimated_seconds,
+                    hint, common_misconception, source_references_json,
+                    graph_spec_json, validation_status, validation_notes_json,
+                    times_used, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    q_data["question_id"],
+                    int(q_data["student_id"]),
+                    q_data["subject"],
+                    q_data.get("unit_id", ""),
+                    q_data.get("unit_name", ""),
+                    q_data.get("topic_id", ""),
+                    q_data.get("topic_name", ""),
+                    q_data.get("learning_objective", ""),
+                    q_data["question_type"],
+                    q_data["question_text"],
+                    q_data["question_hash"],
+                    json.dumps(q_data.get("answer_options", []), ensure_ascii=False),
+                    q_data["correct_answer"],
+                    json.dumps(
+                        q_data.get("accepted_alternative_answers", []),
+                        ensure_ascii=False,
+                    ),
+                    q_data.get("explanation", ""),
+                    json.dumps(
+                        q_data.get("step_by_step_solution", []), ensure_ascii=False
+                    ),
+                    q_data.get("difficulty_level", "Intermediate"),
+                    int(q_data.get("estimated_completion_seconds", 60)),
+                    q_data.get("hint", ""),
+                    q_data.get("common_misconception", ""),
+                    json.dumps(
+                        q_data.get("source_references", []), ensure_ascii=False
+                    ),
+                    graph_json,
+                    q_data.get("validation_status", "valid"),
+                    json.dumps(
+                        q_data.get("validation_notes", []), ensure_ascii=False
+                    ),
+                    int(q_data.get("times_used", 0)),
+                    q_data.get("created_at", now),
+                ),
+            )
+        saved = self.get_question(q_data["question_id"], int(q_data["student_id"]))
+        return saved if saved is not None else q_data
+
+    def get_question(
+        self, question_uid: str, student_id: int
+    ) -> Optional[Dict[str, Any]]:
+        """Retrieve a single question strictly owned by student_id."""
+        with self.get_connection() as conn:
+            row = conn.execute(
+                "SELECT * FROM question_bank WHERE question_uid = ? AND student_id = ?",
+                (question_uid, int(student_id)),
+            ).fetchone()
+        return self._row_to_question_dict(row) if row else None
+
+    def get_questions_by_ids(
+        self, question_uids: List[str], student_id: int
+    ) -> List[Dict[str, Any]]:
+        """Retrieve questions in exact requested order, strictly isolated to student_id."""
+        if not question_uids:
+            return []
+        placeholders = ",".join("?" for _ in question_uids)
+        params = [int(student_id)] + list(question_uids)
+        with self.get_connection() as conn:
+            rows = conn.execute(
+                f"SELECT * FROM question_bank WHERE student_id = ? AND question_uid IN ({placeholders})",
+                tuple(params),
+            ).fetchall()
+        by_id = {str(r["question_uid"]): self._row_to_question_dict(r) for r in rows}
+        return [by_id[qid] for qid in question_uids if qid in by_id]
+
+    def find_cached_questions(
+        self,
+        student_id: int,
+        subject: str,
+        topic_ids: Optional[List[str]] = None,
+        question_types: Optional[List[str]] = None,
+        difficulty_level: Optional[str] = None,
+        exclude_question_uids: Optional[Set[str]] = None,
+        limit: int = 50,
+    ) -> List[Dict[str, Any]]:
+        """Query valid cached questions for a student matching criteria, excluding seen IDs."""
+        clauses: List[str] = [
+            "student_id = ?",
+            "subject = ?",
+            "validation_status = 'valid'",
+        ]
+        params: List[Any] = [int(student_id), subject]
+
+        if topic_ids:
+            ph = ",".join("?" for _ in topic_ids)
+            clauses.append(f"topic_id IN ({ph})")
+            params.extend(topic_ids)
+
+        if question_types:
+            ph = ",".join("?" for _ in question_types)
+            clauses.append(f"question_type IN ({ph})")
+            params.extend(question_types)
+
+        if difficulty_level and difficulty_level != "Automatically selected":
+            clauses.append("difficulty_level = ?")
+            params.append(difficulty_level)
+
+        if exclude_question_uids:
+            excl = sorted(exclude_question_uids)
+            ph = ",".join("?" for _ in excl)
+            clauses.append(f"question_uid NOT IN ({ph})")
+            params.extend(excl)
+
+        where_sql = " AND ".join(clauses)
+        params.append(int(limit))
+        with self.get_connection() as conn:
+            rows = conn.execute(
+                f"SELECT * FROM question_bank WHERE {where_sql} ORDER BY times_used ASC, created_at DESC LIMIT ?",
+                tuple(params),
+            ).fetchall()
+        return [self._row_to_question_dict(r) for r in rows]
+
+    def increment_question_usage(
+        self, question_uids: List[str], student_id: int
+    ) -> None:
+        """Increment usage counter for questions assigned to an assessment."""
+        if not question_uids:
+            return
+        placeholders = ",".join("?" for _ in question_uids)
+        with self.get_connection() as conn:
+            conn.execute(
+                f"UPDATE question_bank SET times_used = times_used + 1 WHERE student_id = ? AND question_uid IN ({placeholders})",
+                tuple([int(student_id)] + list(question_uids)),
+            )
+
+    def get_seen_diagnostic_question_ids(
+        self, student_id: int, subject: str
+    ) -> Set[str]:
+        """Return question UIDs previously used in diagnostic assessments for this student/subject."""
+        with self.get_connection() as conn:
+            rows = conn.execute(
+                """
+                SELECT question_ids_json FROM assessments
+                WHERE student_id = ? AND subject = ? AND mode = 'Diagnostic Assessment'
+                """,
+                (int(student_id), subject),
+            ).fetchall()
+        seen: Set[str] = set()
+        for r in rows:
+            for qid in json.loads(r["question_ids_json"] or "[]"):
+                seen.add(str(qid))
+        return seen
+
+    def get_question_bank_stats(self, student_id: Optional[int] = None) -> Dict[str, Any]:
+        """Return question cache counts for Developer Tools."""
+        with self.get_connection() as conn:
+            if student_id is not None:
+                row = conn.execute(
+                    """
+                    SELECT
+                        COUNT(*) AS total,
+                        SUM(CASE WHEN validation_status = 'valid' THEN 1 ELSE 0 END) AS valid_cnt,
+                        SUM(CASE WHEN validation_status = 'rejected' THEN 1 ELSE 0 END) AS rejected_cnt,
+                        COALESCE(SUM(times_used), 0) AS total_uses
+                    FROM question_bank WHERE student_id = ?
+                    """,
+                    (int(student_id),),
+                ).fetchone()
+            else:
+                row = conn.execute(
+                    """
+                    SELECT
+                        COUNT(*) AS total,
+                        SUM(CASE WHEN validation_status = 'valid' THEN 1 ELSE 0 END) AS valid_cnt,
+                        SUM(CASE WHEN validation_status = 'rejected' THEN 1 ELSE 0 END) AS rejected_cnt,
+                        COALESCE(SUM(times_used), 0) AS total_uses
+                    FROM question_bank
+                    """
+                ).fetchone()
+        return {
+            "total_questions": int(row["total"] or 0),
+            "valid_questions": int(row["valid_cnt"] or 0),
+            "rejected_questions": int(row["rejected_cnt"] or 0),
+            "total_reuses": int(row["total_uses"] or 0),
+        }
+
+    @staticmethod
+    def _row_to_assessment(row: sqlite3.Row) -> Dict[str, Any]:
+        return {
+            "id": int(row["id"]),
+            "student_id": int(row["student_id"]),
+            "subject": str(row["subject"]),
+            "mode": str(row["mode"]),
+            "selected_units": json.loads(row["selected_units_json"] or "[]"),
+            "selected_topics": json.loads(row["selected_topics_json"] or "[]"),
+            "requested_question_count": int(row["requested_question_count"]),
+            "difficulty_setting": str(row["difficulty_setting"]),
+            "question_format": str(row["question_format"]),
+            "time_limit_minutes": (
+                int(row["time_limit_minutes"])
+                if row["time_limit_minutes"] is not None
+                else None
+            ),
+            "status": str(row["status"]),
+            "current_question_index": int(row["current_question_index"] or 0),
+            "elapsed_seconds": int(row["elapsed_seconds"] or 0),
+            "question_ids": json.loads(row["question_ids_json"] or "[]"),
+            "score_percentage": (
+                float(row["score_percentage"])
+                if row["score_percentage"] is not None
+                else None
+            ),
+            "correct_count": int(row["correct_count"] or 0),
+            "incorrect_count": int(row["incorrect_count"] or 0),
+            "skipped_count": int(row["skipped_count"] or 0),
+            "summary": json.loads(row["summary_json"] or "{}"),
+            "recommendations": json.loads(row["recommendations_json"] or "[]"),
+            "started_at": str(row["started_at"]),
+            "paused_at": str(row["paused_at"] or ""),
+            "completed_at": str(row["completed_at"] or ""),
+            "updated_at": str(row["updated_at"]),
+        }
+
+    def create_assessment(self, data: Dict[str, Any]) -> Dict[str, Any]:
+        """Insert a new assessment session without overwriting any previous assessment."""
+        now = _utc_now_iso()
+        with self.get_connection() as conn:
+            cursor = conn.execute(
+                """
+                INSERT INTO assessments (
+                    student_id, subject, mode, selected_units_json,
+                    selected_topics_json, requested_question_count,
+                    difficulty_setting, question_format, time_limit_minutes,
+                    status, current_question_index, elapsed_seconds,
+                    question_ids_json, started_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    int(data["student_id"]),
+                    data["subject"],
+                    data["mode"],
+                    json.dumps(data.get("selected_units", []), ensure_ascii=False),
+                    json.dumps(data.get("selected_topics", []), ensure_ascii=False),
+                    int(data.get("requested_question_count", 10)),
+                    data.get("difficulty_setting", "Automatically selected"),
+                    data.get("question_format", "Mixed (Recommended)"),
+                    data.get("time_limit_minutes"),
+                    data.get("status", "in_progress"),
+                    int(data.get("current_question_index", 0)),
+                    int(data.get("elapsed_seconds", 0)),
+                    json.dumps(data.get("question_ids", []), ensure_ascii=False),
+                    now,
+                    now,
+                ),
+            )
+            aid = int(cursor.lastrowid)
+        created = self.get_assessment(aid, int(data["student_id"]))
+        if created is None:
+            raise RuntimeError("Failed to create assessment record.")
+        return created
+
+    def get_assessment(
+        self, assessment_id: int, student_id: int
+    ) -> Optional[Dict[str, Any]]:
+        """Fetch an assessment strictly owned by student_id."""
+        with self.get_connection() as conn:
+            row = conn.execute(
+                "SELECT * FROM assessments WHERE id = ? AND student_id = ?",
+                (int(assessment_id), int(student_id)),
+            ).fetchone()
+        return self._row_to_assessment(row) if row else None
+
+    def list_assessments(
+        self,
+        student_id: int,
+        subject: Optional[str] = None,
+        status: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
+        """List assessments for a student ordered newest first."""
+        clauses: List[str] = ["student_id = ?"]
+        params: List[Any] = [int(student_id)]
+        if subject and subject != "All":
+            clauses.append("subject = ?")
+            params.append(subject)
+        if status and status != "All":
+            clauses.append("status = ?")
+            params.append(status)
+        where_sql = " AND ".join(clauses)
+        with self.get_connection() as conn:
+            rows = conn.execute(
+                f"SELECT * FROM assessments WHERE {where_sql} ORDER BY started_at DESC, id DESC",
+                tuple(params),
+            ).fetchall()
+        return [self._row_to_assessment(r) for r in rows]
+
+    def update_assessment_state(
+        self,
+        assessment_id: int,
+        student_id: int,
+        updates: Dict[str, Any],
+    ) -> Optional[Dict[str, Any]]:
+        """Update progress, pause/resume state, or final results for an assessment."""
+        existing = self.get_assessment(assessment_id, student_id)
+        if existing is None:
+            return None
+
+        merged = dict(existing)
+        merged.update(updates)
+        now = _utc_now_iso()
+        with self.get_connection() as conn:
+            conn.execute(
+                """
+                UPDATE assessments
+                SET status = ?,
+                    current_question_index = ?,
+                    elapsed_seconds = ?,
+                    question_ids_json = ?,
+                    score_percentage = ?,
+                    correct_count = ?,
+                    incorrect_count = ?,
+                    skipped_count = ?,
+                    summary_json = ?,
+                    recommendations_json = ?,
+                    paused_at = ?,
+                    completed_at = ?,
+                    updated_at = ?
+                WHERE id = ? AND student_id = ?
+                """,
+                (
+                    merged["status"],
+                    int(merged["current_question_index"]),
+                    int(merged["elapsed_seconds"]),
+                    json.dumps(merged["question_ids"], ensure_ascii=False),
+                    merged["score_percentage"],
+                    int(merged["correct_count"]),
+                    int(merged["incorrect_count"]),
+                    int(merged["skipped_count"]),
+                    json.dumps(merged.get("summary", {}), ensure_ascii=False),
+                    json.dumps(merged.get("recommendations", []), ensure_ascii=False),
+                    merged.get("paused_at", ""),
+                    merged.get("completed_at", ""),
+                    now,
+                    int(assessment_id),
+                    int(student_id),
+                ),
+            )
+        return self.get_assessment(assessment_id, student_id)
+
+    @staticmethod
+    def _row_to_answer(row: sqlite3.Row) -> Dict[str, Any]:
+        return {
+            "id": int(row["id"]),
+            "assessment_id": int(row["assessment_id"]),
+            "student_id": int(row["student_id"]),
+            "question_id": str(row["question_uid"]),
+            "student_answer": str(row["student_answer"] or ""),
+            "correct_answer": str(row["correct_answer"] or ""),
+            "is_correct": bool(row["is_correct"]),
+            "is_skipped": bool(row["is_skipped"]),
+            "partial_credit": float(row["partial_credit"] or 0.0),
+            "attempt_count": int(row["attempt_count"] or 1),
+            "independent_correct": bool(row["independent_correct"]),
+            "hint_used": bool(row["hint_used"]),
+            "time_taken_seconds": float(row["time_taken_seconds"] or 0.0),
+            "topic_id": str(row["topic_id"] or ""),
+            "difficulty_level": str(row["difficulty_level"] or "Intermediate"),
+            "evaluation_method": str(row["evaluation_method"] or "deterministic"),
+            "evaluation_confidence": float(row["evaluation_confidence"] or 1.0),
+            "needs_review": bool(row["needs_review"]),
+            "feedback": str(row["feedback"] or ""),
+            "detected_error_hint": str(row["detected_error_hint"] or ""),
+            "submitted_at": str(row["submitted_at"]),
+        }
+
+    def get_assessment_answer(
+        self, assessment_id: int, student_id: int, question_uid: str
+    ) -> Optional[Dict[str, Any]]:
+        """Retrieve a submitted answer for a specific question in an assessment."""
+        with self.get_connection() as conn:
+            row = conn.execute(
+                """
+                SELECT * FROM assessment_answers
+                WHERE assessment_id = ? AND student_id = ? AND question_uid = ?
+                """,
+                (int(assessment_id), int(student_id), question_uid),
+            ).fetchone()
+        return self._row_to_answer(row) if row else None
+
+    def list_assessment_answers(
+        self, assessment_id: int, student_id: int
+    ) -> List[Dict[str, Any]]:
+        """Return all submitted/skipped answers for an assessment."""
+        with self.get_connection() as conn:
+            rows = conn.execute(
+                """
+                SELECT * FROM assessment_answers
+                WHERE assessment_id = ? AND student_id = ?
+                ORDER BY id ASC
+                """,
+                (int(assessment_id), int(student_id)),
+            ).fetchall()
+        return [self._row_to_answer(r) for r in rows]
+
+    def save_assessment_answer_and_attempt(
+        self,
+        answer_data: Dict[str, Any],
+        is_retry: bool = False,
+    ) -> Dict[str, Any]:
+        """Persist canonical answer state and append an immutable attempt log entry."""
+        now = _utc_now_iso()
+        aid = int(answer_data["assessment_id"])
+        sid = int(answer_data["student_id"])
+        qid = str(answer_data["question_id"])
+
+        with self.get_connection() as conn:
+            conn.execute(
+                """
+                INSERT INTO assessment_answers (
+                    assessment_id, student_id, question_uid, student_answer,
+                    correct_answer, is_correct, is_skipped, partial_credit,
+                    attempt_count, independent_correct, hint_used,
+                    time_taken_seconds, topic_id, difficulty_level,
+                    evaluation_method, evaluation_confidence, needs_review,
+                    feedback, detected_error_hint, submitted_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(assessment_id, question_uid)
+                DO UPDATE SET
+                    student_answer = excluded.student_answer,
+                    is_correct = excluded.is_correct,
+                    is_skipped = excluded.is_skipped,
+                    partial_credit = excluded.partial_credit,
+                    attempt_count = excluded.attempt_count,
+                    independent_correct = excluded.independent_correct,
+                    hint_used = excluded.hint_used,
+                    time_taken_seconds = excluded.time_taken_seconds,
+                    evaluation_method = excluded.evaluation_method,
+                    evaluation_confidence = excluded.evaluation_confidence,
+                    needs_review = excluded.needs_review,
+                    feedback = excluded.feedback,
+                    detected_error_hint = excluded.detected_error_hint,
+                    submitted_at = excluded.submitted_at
+                """,
+                (
+                    aid,
+                    sid,
+                    qid,
+                    answer_data.get("student_answer", ""),
+                    answer_data.get("correct_answer", ""),
+                    1 if answer_data.get("is_correct") else 0,
+                    1 if answer_data.get("is_skipped") else 0,
+                    float(answer_data.get("partial_credit", 0.0)),
+                    int(answer_data.get("attempt_count", 1)),
+                    1 if answer_data.get("independent_correct") else 0,
+                    1 if answer_data.get("hint_used") else 0,
+                    float(answer_data.get("time_taken_seconds", 0.0)),
+                    answer_data.get("topic_id", ""),
+                    answer_data.get("difficulty_level", "Intermediate"),
+                    answer_data.get("evaluation_method", "deterministic"),
+                    float(answer_data.get("evaluation_confidence", 1.0)),
+                    1 if answer_data.get("needs_review") else 0,
+                    answer_data.get("feedback", ""),
+                    answer_data.get("detected_error_hint", ""),
+                    now,
+                ),
+            )
+            if not answer_data.get("is_skipped"):
+                conn.execute(
+                    """
+                    INSERT INTO assessment_attempts (
+                        assessment_id, student_id, question_uid, attempt_number,
+                        student_answer, is_correct, partial_credit, hint_used,
+                        is_retry, time_taken_seconds, evaluation_method,
+                        evaluation_confidence, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        aid,
+                        sid,
+                        qid,
+                        int(answer_data.get("attempt_count", 1)),
+                        answer_data.get("student_answer", ""),
+                        1 if answer_data.get("is_correct") else 0,
+                        float(answer_data.get("partial_credit", 0.0)),
+                        1 if answer_data.get("hint_used") else 0,
+                        1 if is_retry else 0,
+                        float(answer_data.get("time_taken_seconds", 0.0)),
+                        answer_data.get("evaluation_method", "deterministic"),
+                        float(answer_data.get("evaluation_confidence", 1.0)),
+                        now,
+                    ),
+                )
+
+        saved = self.get_assessment_answer(aid, sid, qid)
+        return saved if saved is not None else answer_data
+
+    def list_assessment_attempts(
+        self, assessment_id: int, student_id: int
+    ) -> List[Dict[str, Any]]:
+        """List all individual attempt logs for an assessment."""
+        with self.get_connection() as conn:
+            rows = conn.execute(
+                """
+                SELECT * FROM assessment_attempts
+                WHERE assessment_id = ? AND student_id = ?
+                ORDER BY id ASC
+                """,
+                (int(assessment_id), int(student_id)),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def save_topic_mastery_records(
+        self,
+        records: List[Dict[str, Any]],
+        assessment_id: Optional[int] = None,
+    ) -> None:
+        """Upsert topic-level mastery estimates for a student and subject."""
+        now = _utc_now_iso()
+        with self.get_connection() as conn:
+            for rec in records:
+                conn.execute(
+                    """
+                    INSERT INTO topic_mastery (
+                        student_id, subject, unit_id, unit_name, topic_id,
+                        topic_name, mastery_percentage, mastery_category,
+                        independent_correct, independent_attempted,
+                        hinted_correct, retry_correct, total_attempted,
+                        weighted_score, last_assessment_id, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(student_id, subject, topic_id)
+                    DO UPDATE SET
+                        unit_id = excluded.unit_id,
+                        unit_name = excluded.unit_name,
+                        topic_name = excluded.topic_name,
+                        mastery_percentage = excluded.mastery_percentage,
+                        mastery_category = excluded.mastery_category,
+                        independent_correct = excluded.independent_correct,
+                        independent_attempted = excluded.independent_attempted,
+                        hinted_correct = excluded.hinted_correct,
+                        retry_correct = excluded.retry_correct,
+                        total_attempted = excluded.total_attempted,
+                        weighted_score = excluded.weighted_score,
+                        last_assessment_id = excluded.last_assessment_id,
+                        updated_at = excluded.updated_at
+                    """,
+                    (
+                        int(rec["student_id"]),
+                        rec["subject"],
+                        rec.get("unit_id", ""),
+                        rec.get("unit_name", ""),
+                        rec["topic_id"],
+                        rec.get("topic_name", ""),
+                        rec.get("mastery_percentage"),
+                        rec.get("mastery_category", "Not Assessed"),
+                        int(rec.get("independent_correct", 0)),
+                        int(rec.get("independent_attempted", 0)),
+                        int(rec.get("hinted_correct", 0)),
+                        int(rec.get("retry_correct", 0)),
+                        int(rec.get("total_attempted", 0)),
+                        float(rec.get("weighted_score", 0.0)),
+                        assessment_id,
+                        now,
+                    ),
+                )
+
+    def list_topic_mastery(
+        self, student_id: int, subject: Optional[str] = None
+    ) -> List[Dict[str, Any]]:
+        """List stored topic mastery estimates for a student (optionally filtered by subject)."""
+        with self.get_connection() as conn:
+            if subject and subject != "All":
+                rows = conn.execute(
+                    "SELECT * FROM topic_mastery WHERE student_id = ? AND subject = ? ORDER BY unit_name ASC, topic_name ASC",
+                    (int(student_id), subject),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT * FROM topic_mastery WHERE student_id = ? ORDER BY subject ASC, topic_name ASC",
+                    (int(student_id),),
+                ).fetchall()
+        return [dict(r) for r in rows]
+
+    def save_mistake_analyses(
+        self, assessment_id: int, student_id: int, mistakes: List[Dict[str, Any]]
+    ) -> None:
+        """Persist mistake classifications for a completed assessment."""
+        now = _utc_now_iso()
+        with self.get_connection() as conn:
+            conn.execute(
+                "DELETE FROM mistake_analyses WHERE assessment_id = ? AND student_id = ?",
+                (int(assessment_id), int(student_id)),
+            )
+            for item in mistakes:
+                conn.execute(
+                    """
+                    INSERT INTO mistake_analyses (
+                        assessment_id, student_id, question_uid, topic_id,
+                        topic_name, mistake_category, evidence_basis,
+                        explanation, relevant_concept, recommended_action, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        int(assessment_id),
+                        int(student_id),
+                        str(item["question_id"]),
+                        str(item.get("topic_id", "")),
+                        str(item.get("topic_name", "")),
+                        str(item.get("mistake_category", "Insufficient evidence to classify")),
+                        str(item.get("evidence_basis", "single_response_limited")),
+                        str(item.get("explanation", "")),
+                        str(item.get("relevant_concept", "")),
+                        str(item.get("recommended_action", "")),
+                        now,
+                    ),
+                )
+
+    def list_mistake_analyses(
+        self, assessment_id: int, student_id: int
+    ) -> List[Dict[str, Any]]:
+        """Return persisted mistake classifications for an assessment."""
+        with self.get_connection() as conn:
+            rows = conn.execute(
+                """
+                SELECT * FROM mistake_analyses
+                WHERE assessment_id = ? AND student_id = ?
+                ORDER BY id ASC
+                """,
+                (int(assessment_id), int(student_id)),
+            ).fetchall()
+        return [
+            {
+                "question_id": str(r["question_uid"]),
+                "topic_id": str(r["topic_id"]),
+                "topic_name": str(r["topic_name"]),
+                "mistake_category": str(r["mistake_category"]),
+                "evidence_basis": str(r["evidence_basis"]),
+                "explanation": str(r["explanation"]),
+                "relevant_concept": str(r["relevant_concept"]),
+                "recommended_action": str(r["recommended_action"]),
+                "created_at": str(r["created_at"]),
+            }
+            for r in rows
+        ]
+
+    def log_question_generation(
+        self,
+        student_id: int,
+        subject: str,
+        status: str,
+        requested_count: int = 0,
+        valid_count: int = 0,
+        rejected_count: int = 0,
+        error_message: str = "",
+        batch_key: str = "",
+        details: Optional[Dict[str, Any]] = None,
+    ) -> None:
+        """Record question generation outcomes and validation rejections for Developer Tools."""
+        with self.get_connection() as conn:
+            conn.execute(
+                """
+                INSERT INTO question_generation_logs (
+                    student_id, subject, batch_key, status, requested_count,
+                    valid_count, rejected_count, error_message, details_json, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    int(student_id),
+                    subject,
+                    batch_key,
+                    status,
+                    int(requested_count),
+                    int(valid_count),
+                    int(rejected_count),
+                    error_message,
+                    json.dumps(details or {}, ensure_ascii=False),
+                    _utc_now_iso(),
+                ),
+            )
+
+    def list_question_generation_logs(
+        self, student_id: Optional[int] = None, limit: int = 30
+    ) -> List[Dict[str, Any]]:
+        """List recent question generation logs for Developer Tools."""
+        with self.get_connection() as conn:
+            if student_id is not None:
+                rows = conn.execute(
+                    "SELECT * FROM question_generation_logs WHERE student_id = ? ORDER BY id DESC LIMIT ?",
+                    (int(student_id), int(limit)),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT * FROM question_generation_logs ORDER BY id DESC LIMIT ?",
+                    (int(limit),),
+                ).fetchall()
+        out = []
+        for r in rows:
+            item = dict(r)
+            item["details"] = json.loads(item.pop("details_json", "{}") or "{}")
+            out.append(item)
+        return out
+
+    def save_assessment_gen_checkpoint(
+        self,
+        student_id: int,
+        subject: str,
+        plan_fingerprint: str,
+        batch_index: int,
+        question_ids: List[str],
+    ) -> None:
+        """Persist completed question-generation batch IDs for resumable generation."""
+        with self.get_connection() as conn:
+            conn.execute(
+                """
+                INSERT INTO assessment_generation_checkpoints (
+                    student_id, subject, plan_fingerprint, batch_index,
+                    question_ids_json, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(student_id, subject, plan_fingerprint, batch_index)
+                DO UPDATE SET question_ids_json = excluded.question_ids_json,
+                              created_at = excluded.created_at
+                """,
+                (
+                    int(student_id),
+                    subject,
+                    plan_fingerprint,
+                    int(batch_index),
+                    json.dumps(question_ids, ensure_ascii=False),
+                    _utc_now_iso(),
+                ),
+            )
+
+    def get_assessment_gen_checkpoints(
+        self, student_id: int, subject: str, plan_fingerprint: str
+    ) -> Dict[int, List[str]]:
+        """Retrieve completed question-generation batch checkpoints."""
+        with self.get_connection() as conn:
+            rows = conn.execute(
+                """
+                SELECT batch_index, question_ids_json
+                FROM assessment_generation_checkpoints
+                WHERE student_id = ? AND subject = ? AND plan_fingerprint = ?
+                ORDER BY batch_index ASC
+                """,
+                (int(student_id), subject, plan_fingerprint),
+            ).fetchall()
+        return {
+            int(r["batch_index"]): json.loads(r["question_ids_json"] or "[]")
+            for r in rows
+        }
+
+    def clear_assessment_gen_checkpoints(self, student_id: int, subject: str) -> None:
+        """Clear generation checkpoints once an assessment is created."""
+        with self.get_connection() as conn:
+            conn.execute(
+                "DELETE FROM assessment_generation_checkpoints WHERE student_id = ? AND subject = ?",
+                (int(student_id), subject),
+            )

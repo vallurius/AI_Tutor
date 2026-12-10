@@ -174,7 +174,7 @@ GUIDED_PIPELINE_STEPS: List[str] = [
     "Index Materials",
     "Analyze Curriculum",
     "Review Curriculum",
-    "Diagnostic (Soon)",
+    "Diagnostic Assessment",
 ]
 
 

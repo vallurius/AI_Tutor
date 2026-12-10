@@ -323,3 +323,130 @@ def test_unfinished_draft_student_remains_visible_and_resumable(
     assert not at.exception
     assert at.session_state["onboarding_student_id"] == draft["id"]
     assert at.session_state["onboarding_step"] == 3
+
+
+def test_phase3_assessment_setup_session_results_mistakes_and_history_ui(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify all Phase 3 assessment views render cleanly with graphs, results, and mistake review."""
+    paths = _patch_storage(tmp_path, monkeypatch, "_p3ui")
+    from database.db_manager import DatabaseManager
+    from models.assessment_models import (
+        GraphFunctionSpec,
+        GraphSpec,
+        QuestionModel,
+        compute_question_text_hash,
+    )
+    from services.student_service import StudentService
+
+    db = DatabaseManager(paths["db_path"])
+    student_svc = StudentService(db, upload_dir=paths["up_dir"], extracted_dir=paths["ex_dir"])
+    student = student_svc.create_student(
+        name="Elena Cruz",
+        grade_level="Grade 9",
+        subjects=["Mathematics"],
+        learning_preferences=["Visual explanations"],
+        onboarding_completed=True,
+    )
+
+    # Seed curriculum + 2 validated questions (including a graph-based question!) + 1 active assessment
+    curr = CurriculumAnalysisModel(
+        student_id=student["id"],
+        subject="Mathematics",
+        curriculum_status="ready",
+        summary="Algebra foundations.",
+        units=[
+            UnitModel(
+                unit_id="u1",
+                name="Unit 1: Functions",
+                display_order=1,
+                topics=[
+                    TopicModel(
+                        topic_id="t1",
+                        name="Linear Graphs",
+                        difficulty_level="Beginner",
+                        learning_objectives=["Find slope from a line graph"],
+                        suggested_learning_order=1,
+                    )
+                ],
+            )
+        ],
+    )
+    db.save_curriculum_analysis(curr)
+
+    q1 = QuestionModel(
+        question_id="q_graph_1",
+        student_id=student["id"],
+        subject="Mathematics",
+        unit_id="u1",
+        unit_name="Unit 1: Functions",
+        topic_id="t1",
+        topic_name="Linear Graphs",
+        question_type="graph_based",
+        question_text="What is the slope of the line $f(x)$ shown in the graph?",
+        answer_options=["2", "-2", "1/2", "3"],
+        correct_answer="2",
+        explanation="The line rises 2 units for every 1 unit right.",
+        step_by_step_solution=["Pick points (0, -1) and (1, 1).", "Slope = (1 - (-1)) / (1 - 0) = 2."],
+        difficulty_level="Beginner",
+        graph_spec=GraphSpec(
+            graph_type="linear",
+            title="Graph of f(x)",
+            functions=[GraphFunctionSpec(expression="2*x - 1", label="f(x)")],
+        ),
+        validation_status="valid",
+    )
+    q1_data = q1.model_dump()
+    q1_data["question_hash"] = compute_question_text_hash(q1.question_text)
+    db.save_question(q1_data)
+
+    assessment = db.create_assessment(
+        {
+            "student_id": student["id"],
+            "subject": "Mathematics",
+            "mode": "Diagnostic Assessment",
+            "selected_units": ["u1"],
+            "selected_topics": ["t1"],
+            "requested_question_count": 1,
+            "question_ids": ["q_graph_1"],
+            "status": "in_progress",
+            "current_question_index": 0,
+        }
+    )
+
+    at = AppTest.from_file("app.py", default_timeout=25)
+    at.run()
+    assert not at.exception
+
+    # Open Dashboard -> Assessment Setup -> Resume seeded graph assessment -> Answer wrong -> Results -> Mistakes -> History
+    at.button(key=f"onb_return_{student['id']}").click().run()
+    assert not at.exception
+
+    at.button(key="dash_nav_assess").click().run()
+    assert not at.exception
+    assert at.session_state["current_page"] == "assessment_setup"
+
+    at.button(key=f"setup_resume_{assessment['id']}").click().run()
+    assert not at.exception
+    assert at.session_state["current_page"] == "assessment_session"
+
+    # Submit an incorrect option on the single-question graph diagnostic -> auto-completes to Results!
+    at.radio(key=f"sess_ans_{assessment['id']}_q_graph_1").set_value("-2")
+    at.button(key=f"btn_submit_{assessment['id']}_q_graph_1").click().run()
+    assert not at.exception
+    assert at.session_state["current_page"] == "assessment_results"
+
+    # Navigate to Review My Mistakes
+    at.button(key="res_go_mistakes").click().run()
+    assert not at.exception
+    assert at.session_state["current_page"] == "mistake_review"
+
+    # Navigate to Assessment History & My Progress
+    at.button(key="side_nav_assessment_history").click().run()
+    assert not at.exception
+    assert at.session_state["current_page"] == "assessment_history"
+
+    # Navigate to Developer Tools (Assessment & Question Diagnostics tab)
+    at.button(key="side_nav_dev_rag").click().run()
+    assert not at.exception
+    assert at.session_state["current_page"] == "developer_tools"

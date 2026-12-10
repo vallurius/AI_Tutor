@@ -65,6 +65,87 @@ CURRICULUM_ANALYSIS_VERSION: str = os.getenv(
     "CURRICULUM_ANALYSIS_VERSION", "1.0"
 ).strip()
 
+# ------------------------------------------------------------------
+# Phase 3: Diagnostic Assessment, Question Generation & Mastery
+# ------------------------------------------------------------------
+QUESTION_BATCH_SIZE: int = max(1, int(os.getenv("QUESTION_BATCH_SIZE", "5")))
+NUMERICAL_TOLERANCE: float = float(os.getenv("NUMERICAL_TOLERANCE", "0.001"))
+MASTERY_MIN_QUESTIONS: int = max(1, int(os.getenv("MASTERY_MIN_QUESTIONS", "3")))
+
+ASSESSMENT_QUESTION_COUNTS: List[int] = [10, 15, 20, 30]
+ASSESSMENT_MODES: List[str] = ["Diagnostic Assessment", "Practice Quiz"]
+ASSESSMENT_DIFFICULTY_OPTIONS: List[str] = [
+    "Automatically selected",
+    "Beginner",
+    "Intermediate",
+    "Advanced",
+]
+
+QUESTION_TYPES: List[str] = [
+    "multiple_choice",
+    "true_false",
+    "fill_in_the_blank",
+    "numerical",
+    "short_answer",
+    "mathematical_expression",
+    "graph_based",
+]
+
+QUESTION_TYPE_LABELS: Dict[str, str] = {
+    "multiple_choice": "Multiple Choice",
+    "true_false": "True or False",
+    "fill_in_the_blank": "Fill in the Blank",
+    "numerical": "Numerical Answer",
+    "short_answer": "Short Answer",
+    "mathematical_expression": "Mathematical Expression",
+    "graph_based": "Graph-Based Question",
+}
+
+QUESTION_FORMAT_PRESETS: Dict[str, List[str]] = {
+    "Mixed (Recommended)": [
+        "multiple_choice",
+        "true_false",
+        "fill_in_the_blank",
+        "numerical",
+        "mathematical_expression",
+        "short_answer",
+        "graph_based",
+    ],
+    "All Multiple Choice (Exam Prep)": ["multiple_choice"],
+    "Math & Visual Focus": [
+        "numerical",
+        "mathematical_expression",
+        "graph_based",
+        "multiple_choice",
+    ],
+    "Short Answer & Conceptual": ["short_answer", "fill_in_the_blank", "true_false"],
+    "True or False Only": ["true_false"],
+    "Numerical & Expressions Only": ["numerical", "mathematical_expression"],
+    "Graph-Based Focus": ["graph_based", "multiple_choice"],
+}
+
+ASSESSMENT_STATUS_IN_PROGRESS: str = "in_progress"
+ASSESSMENT_STATUS_PAUSED: str = "paused"
+ASSESSMENT_STATUS_COMPLETED: str = "completed"
+
+MASTERY_STRONG: str = "Strong Understanding"
+MASTERY_DEVELOPING: str = "Developing"
+MASTERY_NEEDS_PRACTICE: str = "Needs Practice"
+MASTERY_NEEDS_FOUNDATION: str = "Needs Foundation"
+MASTERY_NOT_ENOUGH_EVIDENCE: str = "Not Enough Evidence"
+MASTERY_NOT_ASSESSED: str = "Not Assessed"
+
+MISTAKE_CATEGORIES: List[str] = [
+    "Conceptual misunderstanding",
+    "Calculation error",
+    "Formula application error",
+    "Sign error",
+    "Incorrect interpretation",
+    "Missing prerequisite knowledge",
+    "Graph interpretation error",
+    "Insufficient evidence to classify",
+]
+
 CHROMA_COLLECTION_NAME: str = "edumind_study_materials"
 
 
@@ -224,37 +305,37 @@ MIN_BREAK_MINUTES: int = 5
 MAX_BREAK_MINUTES: int = 60
 DEFAULT_BREAK_MINUTES: int = 10
 
-# Coming Soon roadmap items (Phase 3+ features; AI Curriculum Analysis is now live in Phase 2)
+# Coming Soon roadmap items (Phase 4+ features; Curriculum Analysis & Diagnostic Assessments are live)
 COMING_SOON_FEATURES: List[Dict[str, str]] = [
     {
-        "title": "Diagnostic Assessment",
-        "icon": "🧭",
-        "phase": "Phase 3",
-        "description": "Identify strengths and knowledge gaps across curriculum topics before starting targeted practice.",
+        "title": "Personalized Learning Path",
+        "icon": "✨",
+        "phase": "Phase 4",
+        "description": "Guided AI lessons targeting your exact diagnostic gaps in the ideal order.",
     },
     {
         "title": "AI Tutor",
         "icon": "🎓",
-        "phase": "Phase 3",
+        "phase": "Phase 4",
         "description": "Curriculum-grounded explanations tailored to the student's preferred learning style.",
     },
     {
         "title": "Adaptive Practice",
         "icon": "⚡",
-        "phase": "Phase 3",
-        "description": "Dynamic problem sets that adjust difficulty in real time based on mastery.",
+        "phase": "Phase 4",
+        "description": "Continuous practice sessions that adjust difficulty dynamically as mastery grows.",
     },
     {
         "title": "Exam Preparation",
         "icon": "📝",
-        "phase": "Phase 4",
-        "description": "Targeted revision schedules, timed mock quizzes, and formula sheet reviews.",
+        "phase": "Phase 5",
+        "description": "Targeted revision schedules, timed mock exams, and formula sheet drills.",
     },
     {
         "title": "Progress Tracking",
         "icon": "📈",
-        "phase": "Phase 4",
-        "description": "Visual mastery analytics, study streaks, and parent-friendly progress summaries.",
+        "phase": "Phase 5",
+        "description": "Long-term mastery trends, study streaks, and parent-friendly progress reports.",
     },
 ]
 
