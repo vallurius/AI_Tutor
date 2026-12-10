@@ -216,7 +216,7 @@ class DocumentProcessor:
                 return ExtractionResult(
                     processing_status=STATUS_PENDING_OCR,
                     status_message=(
-                        "No readable text was detected in this scanned PDF. "
+                        "No readable text was detected in this scanned PDF by local OCR. "
                         "The original file has been saved and marked as Needs Attention."
                     ),
                     extracted_text="",
