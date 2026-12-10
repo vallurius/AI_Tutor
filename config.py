@@ -199,10 +199,32 @@ MISTAKE_CATEGORIES: List[str] = [
 CHROMA_COLLECTION_NAME: str = "edumind_study_materials"
 
 
+def _get_config_value(name: str, default: str = "") -> str:
+    """Read a config value fresh from local .env, environment variables, or Streamlit secrets."""
+    env_file = BASE_DIR / ".env"
+    if env_file.exists():
+        load_dotenv(dotenv_path=env_file, override=True)
+    val = os.getenv(name)
+    if val is not None and str(val).strip() != "":
+        return str(val).strip()
+
+    # Fallback to Streamlit Community Cloud st.secrets when running deployed without .env
+    try:
+        import streamlit as st
+
+        if name in st.secrets:
+            secret_val = st.secrets[name]
+            if secret_val is not None and str(secret_val).strip() != "":
+                return str(secret_val).strip()
+    except Exception:
+        pass
+
+    return default
+
+
 def get_groq_api_key() -> str:
-    """Read GROQ_API_KEY fresh from environment without exposing it in logs or UI."""
-    load_dotenv(dotenv_path=BASE_DIR / ".env", override=True)
-    key = os.getenv("GROQ_API_KEY", "").strip()
+    """Read GROQ_API_KEY fresh from environment or Streamlit secrets without exposing it."""
+    key = _get_config_value("GROQ_API_KEY", "")
     if key.lower() in ("", "your_groq_api_key_here", "your-api-key", "changeme"):
         return ""
     return key
@@ -210,9 +232,7 @@ def get_groq_api_key() -> str:
 
 def get_groq_model() -> str:
     """Read GROQ_MODEL fresh from environment with a valid current default."""
-    load_dotenv(dotenv_path=BASE_DIR / ".env", override=True)
-    model = os.getenv("GROQ_MODEL", DEFAULT_GROQ_MODEL).strip()
-    return model or DEFAULT_GROQ_MODEL
+    return _get_config_value("GROQ_MODEL", DEFAULT_GROQ_MODEL) or DEFAULT_GROQ_MODEL
 
 
 def is_groq_configured() -> bool:
@@ -221,9 +241,8 @@ def is_groq_configured() -> bool:
 
 
 def get_openai_api_key() -> str:
-    """Read OPENAI_API_KEY fresh from environment without exposing it in logs or UI."""
-    load_dotenv(dotenv_path=BASE_DIR / ".env", override=True)
-    key = os.getenv("OPENAI_API_KEY", "").strip()
+    """Read OPENAI_API_KEY fresh from environment or Streamlit secrets without exposing it."""
+    key = _get_config_value("OPENAI_API_KEY", "")
     if key.lower() in ("", "your_openai_api_key_here", "your-api-key", "changeme"):
         return ""
     return key
@@ -231,9 +250,7 @@ def get_openai_api_key() -> str:
 
 def get_openai_model() -> str:
     """Read OPENAI_MODEL fresh from environment (defaults to gpt-5.4-mini)."""
-    load_dotenv(dotenv_path=BASE_DIR / ".env", override=True)
-    model = os.getenv("OPENAI_MODEL", DEFAULT_OPENAI_MODEL).strip()
-    return model or DEFAULT_OPENAI_MODEL
+    return _get_config_value("OPENAI_MODEL", DEFAULT_OPENAI_MODEL) or DEFAULT_OPENAI_MODEL
 
 
 def is_openai_configured() -> bool:
@@ -243,8 +260,7 @@ def is_openai_configured() -> bool:
 
 def get_llm_provider() -> str:
     """Return active primary LLM provider ('groq' or 'openai'), defaulting to Groq when configured."""
-    load_dotenv(dotenv_path=BASE_DIR / ".env", override=True)
-    raw = os.getenv("LLM_PROVIDER", DEFAULT_LLM_PROVIDER).strip().lower()
+    raw = _get_config_value("LLM_PROVIDER", DEFAULT_LLM_PROVIDER).lower()
     if raw in SUPPORTED_LLM_PROVIDERS:
         return raw
     return DEFAULT_LLM_PROVIDER
@@ -252,16 +268,14 @@ def get_llm_provider() -> str:
 
 def is_openai_fallback_enabled() -> bool:
     """Return True only when Groq -> OpenAI rate-limit fallback is explicitly enabled."""
-    load_dotenv(dotenv_path=BASE_DIR / ".env", override=True)
-    raw = os.getenv("LLM_ENABLE_OPENAI_FALLBACK", "false").strip().lower()
+    raw = _get_config_value("LLM_ENABLE_OPENAI_FALLBACK", "false").lower()
     return raw in ("1", "true", "yes", "on")
 
 
 def get_llm_max_output_tokens() -> int:
     """Read configurable max output token limit from environment."""
-    load_dotenv(dotenv_path=BASE_DIR / ".env", override=True)
     try:
-        val = int(os.getenv("LLM_MAX_OUTPUT_TOKENS", str(LLM_MAX_OUTPUT_TOKENS)))
+        val = int(_get_config_value("LLM_MAX_OUTPUT_TOKENS", str(LLM_MAX_OUTPUT_TOKENS)))
         return max(128, val)
     except ValueError:
         return LLM_MAX_OUTPUT_TOKENS
@@ -269,10 +283,9 @@ def get_llm_max_output_tokens() -> int:
 
 def get_llm_daily_spend_limit_usd() -> float:
     """Read configurable daily spending limit in USD from environment."""
-    load_dotenv(dotenv_path=BASE_DIR / ".env", override=True)
     try:
         val = float(
-            os.getenv("LLM_DAILY_SPEND_LIMIT_USD", str(LLM_DAILY_SPEND_LIMIT_USD))
+            _get_config_value("LLM_DAILY_SPEND_LIMIT_USD", str(LLM_DAILY_SPEND_LIMIT_USD))
         )
         return max(0.0, val)
     except ValueError:
