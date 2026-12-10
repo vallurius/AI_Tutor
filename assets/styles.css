@@ -1,0 +1,426 @@
+/* EduMind AI — Modern Student-Friendly Academic Design System */
+
+:root {
+    --em-primary: #4338CA;
+    --em-primary-light: #EEF2FF;
+    --em-primary-hover: #3730A3;
+    --em-teal: #0D9488;
+    --em-teal-light: #F0FDFA;
+    --em-bg: #F8FAFC;
+    --em-surface: #FFFFFF;
+    --em-border: #E2E8F0;
+    --em-text: #0F172A;
+    --em-muted: #475569;
+    --em-subtle: #64748B;
+    --em-success-bg: #ECFDF5;
+    --em-success-text: #065F46;
+    --em-warn-bg: #FFFBEB;
+    --em-warn-text: #92400E;
+    --em-error-bg: #FEF2F2;
+    --em-error-text: #991B1B;
+    --em-radius: 14px;
+}
+
+/* Global canvas and compact vertical rhythm */
+.stApp {
+    background-color: var(--em-bg);
+    color: var(--em-text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+.block-container {
+    padding-top: 1.5rem !important;
+    padding-bottom: 2.5rem !important;
+    max-width: 1180px;
+}
+
+/* Sidebar styling */
+section[data-testid="stSidebar"] {
+    background-color: #FFFFFF;
+    border-right: 1px solid var(--em-border);
+}
+
+.em-brand-box {
+    padding: 0.75rem 0.85rem;
+    border-radius: 12px;
+    background: linear-gradient(135deg, #4338CA 0%, #0D9488 100%);
+    color: #FFFFFF;
+    margin-bottom: 1rem;
+}
+
+.em-brand-title {
+    font-size: 1.25rem;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    margin: 0;
+    line-height: 1.2;
+}
+
+.em-brand-sub {
+    font-size: 0.76rem;
+    opacity: 0.9;
+    margin-top: 0.2rem;
+}
+
+/* Hero Banner */
+.em-hero {
+    background: linear-gradient(135deg, #3730A3 0%, #4338CA 55%, #0D9488 100%);
+    color: #FFFFFF;
+    padding: 1.5rem 1.75rem;
+    border-radius: 16px;
+    margin-bottom: 1.25rem;
+    box-shadow: 0 8px 24px rgba(67, 56, 202, 0.14);
+}
+
+.em-hero-kicker {
+    font-size: 0.78rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    opacity: 0.88;
+    margin-bottom: 0.25rem;
+}
+
+.em-hero h1 {
+    font-size: 1.65rem;
+    font-weight: 700;
+    margin: 0 0 0.35rem 0;
+    color: #FFFFFF;
+    line-height: 1.25;
+}
+
+.em-hero-meta {
+    font-size: 0.92rem;
+    opacity: 0.94;
+    margin: 0;
+}
+
+.em-hero-tags {
+    margin-top: 0.75rem;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+}
+
+.em-hero-pill {
+    background: rgba(255, 255, 255, 0.18);
+    border: 1px solid rgba(255, 255, 255, 0.26);
+    color: #FFFFFF;
+    padding: 0.2rem 0.65rem;
+    border-radius: 999px;
+    font-size: 0.78rem;
+    font-weight: 500;
+}
+
+/* Page Section Header */
+.em-section-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin: 1.1rem 0 0.7rem 0;
+}
+
+.em-section-title {
+    font-size: 1.1rem;
+    font-weight: 700;
+    color: var(--em-text);
+    margin: 0;
+}
+
+.em-section-sub {
+    font-size: 0.84rem;
+    color: var(--em-subtle);
+    margin: 0.15rem 0 0 0;
+}
+
+/* Metric Summary Cards */
+.em-metric-card {
+    background: var(--em-surface);
+    border: 1px solid var(--em-border);
+    border-radius: var(--em-radius);
+    padding: 1rem 1.1rem;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.03);
+    height: 100%;
+    border-top: 3px solid var(--em-primary);
+}
+
+.em-metric-card.teal { border-top-color: #0D9488; }
+.em-metric-card.emerald { border-top-color: #10B981; }
+.em-metric-card.amber { border-top-color: #F59E0B; }
+.em-metric-card.violet { border-top-color: #7C3AED; }
+
+.em-metric-label {
+    font-size: 0.76rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--em-subtle);
+    margin-bottom: 0.35rem;
+}
+
+.em-metric-value {
+    font-size: 1.55rem;
+    font-weight: 700;
+    color: var(--em-text);
+    line-height: 1.15;
+}
+
+.em-metric-sub {
+    font-size: 0.78rem;
+    color: var(--em-muted);
+    margin-top: 0.25rem;
+}
+
+/* Surface Cards */
+.em-card {
+    background: var(--em-surface);
+    border: 1px solid var(--em-border);
+    border-radius: var(--em-radius);
+    padding: 1.15rem 1.25rem;
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03);
+    margin-bottom: 0.85rem;
+}
+
+.em-subject-card {
+    background: var(--em-surface);
+    border: 1px solid var(--em-border);
+    border-radius: var(--em-radius);
+    padding: 1rem 1.1rem;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.03);
+    margin-bottom: 0.6rem;
+}
+
+.em-subject-title {
+    font-size: 1rem;
+    font-weight: 700;
+    color: var(--em-text);
+    margin: 0 0 0.2rem 0;
+}
+
+.em-subject-count {
+    font-size: 0.84rem;
+    color: var(--em-muted);
+    margin: 0;
+}
+
+/* Coming Soon Cards */
+.em-coming-card {
+    background: #F8FAFC;
+    border: 1px dashed #CBD5E1;
+    border-radius: var(--em-radius);
+    padding: 1rem 1.1rem;
+    height: 100%;
+    opacity: 0.92;
+}
+
+.em-coming-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 0.45rem;
+}
+
+.em-coming-title {
+    font-size: 0.95rem;
+    font-weight: 700;
+    color: #334155;
+    margin: 0;
+}
+
+.em-coming-pill {
+    background: #E2E8F0;
+    color: #475569;
+    font-size: 0.7rem;
+    font-weight: 600;
+    padding: 0.15rem 0.55rem;
+    border-radius: 999px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+
+.em-coming-desc {
+    font-size: 0.82rem;
+    color: #64748B;
+    line-height: 1.45;
+    margin: 0;
+}
+
+/* Status Badges */
+.em-badge {
+    display: inline-block;
+    padding: 0.2rem 0.6rem;
+    border-radius: 999px;
+    font-size: 0.74rem;
+    font-weight: 600;
+    line-height: 1.2;
+    white-space: nowrap;
+}
+
+.em-badge-processed {
+    background-color: var(--em-success-bg);
+    color: var(--em-success-text);
+    border: 1px solid #A7F3D0;
+}
+
+.em-badge-ocr {
+    background-color: var(--em-warn-bg);
+    color: var(--em-warn-text);
+    border: 1px solid #FDE68A;
+}
+
+.em-badge-pending {
+    background-color: #EFF6FF;
+    color: #1D4ED8;
+    border: 1px solid #BFDBFE;
+}
+
+.em-badge-failed {
+    background-color: var(--em-error-bg);
+    color: var(--em-error-text);
+    border: 1px solid #FECACA;
+}
+
+/* Chips */
+.em-chip-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    margin-top: 0.35rem;
+}
+
+.em-chip {
+    display: inline-block;
+    background: var(--em-primary-light);
+    color: var(--em-primary);
+    border: 1px solid #C7D2FE;
+    border-radius: 999px;
+    padding: 0.18rem 0.65rem;
+    font-size: 0.78rem;
+    font-weight: 500;
+}
+
+.em-chip-teal {
+    background: var(--em-teal-light);
+    color: #0F766E;
+    border: 1px solid #99F6E4;
+}
+
+/* 5-Step Onboarding Stepper */
+.em-stepper {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: var(--em-surface);
+    border: 1px solid var(--em-border);
+    border-radius: 14px;
+    padding: 0.9rem 1.25rem;
+    margin-bottom: 1.2rem;
+    gap: 0.5rem;
+}
+
+.em-step {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex: 1;
+    min-width: 0;
+}
+
+.em-step-circle {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.8rem;
+    font-weight: 700;
+    flex-shrink: 0;
+    background: #F1F5F9;
+    color: #64748B;
+    border: 1px solid #CBD5E1;
+}
+
+.em-step-active .em-step-circle {
+    background: var(--em-primary);
+    color: #FFFFFF;
+    border-color: var(--em-primary);
+    box-shadow: 0 0 0 4px rgba(67, 56, 202, 0.15);
+}
+
+.em-step-done .em-step-circle {
+    background: #10B981;
+    color: #FFFFFF;
+    border-color: #10B981;
+}
+
+.em-step-label {
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: #64748B;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.em-step-active .em-step-label {
+    color: var(--em-primary);
+}
+
+.em-step-done .em-step-label {
+    color: #0F172A;
+}
+
+.em-step-line {
+    height: 2px;
+    flex: 0.4;
+    background: #E2E8F0;
+    border-radius: 2px;
+}
+
+.em-step-line.done {
+    background: #10B981;
+}
+
+/* Privacy footer banner */
+.em-privacy-note {
+    background: #F0FDF4;
+    border: 1px solid #BBF7D0;
+    color: #166534;
+    border-radius: 10px;
+    padding: 0.65rem 0.9rem;
+    font-size: 0.82rem;
+    margin-top: 0.6rem;
+}
+
+/* Document preview code box */
+.em-preview-box {
+    background: #F8FAFC;
+    border: 1px solid var(--em-border);
+    border-radius: 10px;
+    padding: 0.9rem 1rem;
+    font-size: 0.88rem;
+    line-height: 1.55;
+    color: #1E293B;
+    white-space: pre-wrap;
+    max-height: 340px;
+    overflow-y: auto;
+}
+
+/* Student profile card on onboarding selector */
+.em-student-tile {
+    background: var(--em-surface);
+    border: 1px solid var(--em-border);
+    border-radius: 12px;
+    padding: 0.85rem 1rem;
+    margin-bottom: 0.5rem;
+}
+
+/* Button rounding polish */
+.stButton > button {
+    border-radius: 10px !important;
+    font-weight: 600 !important;
+}
+
+/* Hide default Streamlit hamburger footer clutter subtly */
+footer { visibility: hidden; }
