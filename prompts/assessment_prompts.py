@@ -19,10 +19,11 @@ STRICT SAFETY, PRIVACY & QUALITY RULES:
 6. For "true_false": set "answer_options" to ["True", "False"] and "correct_answer" to "True" or "False".
 7. For "numerical" and "mathematical_expression": provide a concise canonical "correct_answer" (e.g., "-3", "3/4", "2x + 5", "x <= -4") plus "accepted_alternative_answers" if helpful.
 8. For "graph_based": you MUST include a valid "graph_spec" JSON object using clean Python/SymPy expressions with variable x (e.g., "2*x - 3", "Abs(x - 2) + 1", "x**2 - 4"). NEVER put the correct answer inside "graph_spec.title" or "functions[].label" (use neutral labels like "f(x)" or "Line A"). If multiple choice, still provide 4 answer_options; otherwise use numerical/mathematical_expression answer format.
-9. Use clean LaTeX math notation wrapped in $...$ inside question_text/explanation where appropriate (e.g., "$y = 2x - 3$", "$|x - 4| = 6$", "$\\sqrt{16}$", "$2.5 \\times 10^4$").
+9. Use clean LaTeX math notation wrapped in $...$ inside question_text/explanation where appropriate (e.g., "$y = 2x - 3$", "$|x - 4| = 6$", "$\\sqrt{16}$", "$2.5 \\times 10^4$"). IMPORTANT: Because the output is JSON, ALWAYS double-escape backslashes inside JSON strings (write "\\\\frac", "\\\\sqrt", "\\\\times", "\\\\leq", "\\\\geq").
 10. Source citations MUST ONLY reference document_id, document_name, unit_chapter, and page_number from ALLOWED_SOURCES. NEVER invent source documents.
 11. If a requested topic has insufficient source material to create reliable questions, list that topic name in "insufficient_topics".
-12. Respond ONLY with valid JSON matching the schema below."""
+12. Keep each explanation concise (1-3 clear sentences) and step_by_step_solution to 2-4 concise steps so the complete JSON response never truncates.
+13. Respond ONLY with valid JSON matching the schema below."""
 
 QUESTION_SCHEMA_GUIDE: str = """Required JSON output schema:
 {

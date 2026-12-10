@@ -43,9 +43,24 @@ def render_developer_tools(
         unsafe_allow_html=True,
     )
 
+    last_err = st.session_state.get("last_unexpected_error")
+    if isinstance(last_err, dict) and last_err.get("error"):
+        with st.container(border=True):
+            ec1, ec2 = st.columns([4.5, 1], vertical_alignment="center")
+            with ec1:
+                st.warning(
+                    f"**Last Unexpected Page Error** (page `{last_err.get('page', 'unknown')}`): "
+                    f"`{last_err['error']}`"
+                )
+            with ec2:
+                if st.button("Clear", key="dev_clear_last_err", use_container_width=True):
+                    st.session_state.pop("last_unexpected_error", None)
+                    st.rerun()
+
     students = student_service.list_students()
     if not students:
-        st.info("Create at least one student profile and upload materials to use developer diagnostics.")
+        st.info("Create at least one student profile and upload materials to inspect RAG and assessments.")
+        _render_llm_provider_cost_tab(llm_service=llm_service)
         return
 
     # Global Vector Store & LLM Usage Stats

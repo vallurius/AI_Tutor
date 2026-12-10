@@ -96,6 +96,21 @@ def _extract_json_payload(raw_text: str) -> str:
     return text
 
 
+def _repair_json_escapes(text: str) -> str:
+    """Escape invalid JSON backslashes (e.g., LaTeX \\sqrt, \\leq, \\cdot) without breaking valid escapes."""
+    return re.sub(r'(?<!\\)\\(?!["\\/bfnrtu])', r"\\\\", text)
+
+
+def _parse_json_resilient(raw_text: str) -> Any:
+    """Extract and parse JSON payload, repairing unescaped LaTeX backslashes when needed."""
+    json_str = _extract_json_payload(raw_text)
+    try:
+        return json.loads(json_str)
+    except json.JSONDecodeError:
+        repaired = _repair_json_escapes(json_str)
+        return json.loads(repaired)
+
+
 def _sanitize_error_text(text: str, api_key: str = "") -> str:
     """Ensure Groq (gsk_*) and OpenAI (sk-*) API keys can never leak into logs or UI."""
     cleaned = str(text or "")
@@ -116,6 +131,8 @@ def _classify_exception(exc: Exception) -> str:
         return "auth"
     if status_code == 404 or "model_not_found" in msg or "does not exist" in msg:
         return "model_not_found"
+    if "json_validate_failed" in msg or "failed to generate json" in msg:
+        return "json_mode_failed"
     if status_code == 429 or "ratelimit" in name or "rate limit" in msg or "quota" in msg or "429" in msg:
         return "rate_limit"
     if "timeout" in name or "timed out" in msg or "timeout" in msg:
@@ -287,15 +304,20 @@ class LLMService:
 
         api_key = provider.get_api_key_for_redaction()
         last_error: Optional[Exception] = None
+        use_json_mode = True
+        effective_user_prompt = user_prompt
+        json_fallback_tried = False
 
-        for attempt in range(self.max_retries + 1):
+        attempt = 0
+        while True:
             try:
                 return provider.invoke_json(
                     system_prompt=system_prompt,
-                    user_prompt=user_prompt,
+                    user_prompt=effective_user_prompt,
                     temperature=temperature,
                     max_output_tokens=max_tokens,
                     timeout_seconds=self.timeout_seconds,
+                    use_json_mode=use_json_mode,
                 )
             except Exception as exc:
                 kind = _classify_exception(exc)
@@ -316,10 +338,24 @@ class LLMService:
                         f"Update {env_var} in .env and retry."
                     ) from None
 
+                # Groq strict JSON mode can fail on LaTeX backslashes or long outputs (HTTP 400 json_validate_failed).
+                # Retry once without strict response_format so our resilient JSON parser + Pydantic can validate it.
+                if kind == "json_mode_failed" and not json_fallback_tried:
+                    json_fallback_tried = True
+                    use_json_mode = False
+                    effective_user_prompt = (
+                        user_prompt
+                        + "\n\nCRITICAL JSON FORMATTING REMINDER: Return ONE complete, valid JSON object only. "
+                        "Double-escape every LaTeX backslash inside JSON strings (e.g., \\\\frac, \\\\sqrt, \\\\leq, \\\\times) "
+                        "and keep explanations concise so the entire JSON object closes cleanly."
+                    )
+                    continue
+
                 is_retryable = kind in ("rate_limit", "timeout", "transient")
                 if is_retryable and attempt < self.max_retries:
                     backoff = min(16.0, (2.0 ** attempt) + random.uniform(0.1, 0.5))
                     self._sleep(backoff)
+                    attempt += 1
                     continue
 
                 if kind == "rate_limit":
@@ -331,6 +367,11 @@ class LLMService:
                     raise LLMServiceError(
                         f"The {provider.provider_name.title()} AI request timed out after "
                         f"{self.timeout_seconds} seconds. Please click Retry."
+                    ) from None
+                if kind == "json_mode_failed":
+                    raise LLMInvalidResponseError(
+                        f"{provider.provider_name.title()} could not format a valid JSON response for this batch. "
+                        "Please click Retry."
                     ) from None
 
                 safe_msg = _sanitize_error_text(str(exc), api_key)
@@ -431,10 +472,9 @@ class LLMService:
             else:
                 raise
 
-        # 3. Parse JSON & validate strictly with Pydantic
+        # 3. Parse JSON (repairing unescaped LaTeX backslashes if needed) & validate strictly with Pydantic
         try:
-            json_str = _extract_json_payload(raw_output.content)
-            parsed_obj = json.loads(json_str)
+            parsed_obj = _parse_json_resilient(raw_output.content)
         except (json.JSONDecodeError, LLMInvalidResponseError) as exc:
             raise LLMInvalidResponseError(
                 "The AI returned an improperly formatted response instead of valid JSON. "

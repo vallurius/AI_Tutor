@@ -49,12 +49,14 @@ class _SpyProvider(BaseLLMProvider):
         temperature: float,
         max_output_tokens: int,
         timeout_seconds: int,
+        use_json_mode: bool = True,
     ) -> RawLLMOutput:
         self.calls.append(
             {
                 "max_output_tokens": max_output_tokens,
                 "temperature": temperature,
                 "timeout_seconds": timeout_seconds,
+                "use_json_mode": use_json_mode,
             }
         )
         nxt = self._responses.pop(0)
@@ -237,3 +239,46 @@ def test_openai_and_groq_api_keys_redacted_in_errors(temp_env: Dict[str, Any]) -
     assert g_prov.is_configured() is True
     assert o_prov.is_configured() is True
     assert o_prov.get_model() == "gpt-5.4-mini"
+
+
+def test_groq_json_validate_failed_retries_without_strict_json_mode_and_repairs_latex(
+    temp_env: Dict[str, Any],
+) -> None:
+    """When Groq returns 400 json_validate_failed, retry with use_json_mode=False and repair LaTeX escapes."""
+    json_mode_err = RuntimeError(
+        "Error code: 400 - {'error': {'message': \"Failed to generate JSON. Please adjust your prompt. "
+        "See 'failed_generation' for more details.\", 'type': 'invalid_request_error', 'code': 'json_validate_failed'}}"
+    )
+    # Second response contains single-backslash LaTeX (\sqrt, \leq) inside JSON wrapped in markdown fences
+    raw_with_latex = '```json\n' + r'{"topic": "Solve $\sqrt{x} \leq 4$", "score_ready": true}' + '\n```'
+
+    groq_spy = _SpyProvider(
+        "groq",
+        "openai/gpt-oss-120b",
+        [
+            json_mode_err,
+            RawLLMOutput(
+                content=raw_with_latex,
+                provider="groq",
+                model="openai/gpt-oss-120b",
+                prompt_tokens=300,
+                completion_tokens=120,
+                total_tokens=420,
+            ),
+        ],
+    )
+
+    svc = LLMService(
+        db_manager=temp_env["db"],
+        provider_name="groq",
+        providers={"groq": groq_spy},
+        max_retries=0,
+        daily_spend_limit_usd=5.0,
+    )
+
+    res = svc.generate_structured_json("sys", "generate math questions", _SampleSchema, use_cache=False)
+    assert len(groq_spy.calls) == 2
+    assert groq_spy.calls[0]["use_json_mode"] is True
+    assert groq_spy.calls[1]["use_json_mode"] is False
+    assert "\\sqrt{x}" in res.data.topic
+    assert "\\leq 4" in res.data.topic

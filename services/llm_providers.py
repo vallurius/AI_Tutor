@@ -76,6 +76,7 @@ class BaseLLMProvider(ABC):
         temperature: float,
         max_output_tokens: int,
         timeout_seconds: int,
+        use_json_mode: bool = True,
     ) -> RawLLMOutput:
         """Execute a structured-JSON completion call and return RawLLMOutput."""
 
@@ -115,21 +116,26 @@ class GroqProvider(BaseLLMProvider):
         temperature: float,
         max_output_tokens: int,
         timeout_seconds: int,
+        use_json_mode: bool = True,
     ) -> RawLLMOutput:
         active_model = self.get_model()
         if self._injected_client is not None:
             client = self._injected_client
         else:
             api_key = self._api_key_provider()
-            client = ChatGroq(
-                api_key=api_key,
-                model=active_model,
-                temperature=float(temperature),
-                max_tokens=int(max_output_tokens),
-                timeout=int(timeout_seconds),
-                max_retries=0,
-                model_kwargs={"response_format": {"type": "json_object"}},
-            )
+            groq_kwargs: Dict[str, Any] = {
+                "api_key": api_key,
+                "model": active_model,
+                "temperature": float(temperature),
+                "max_tokens": int(max_output_tokens),
+                "timeout": int(timeout_seconds),
+                "max_retries": 0,
+            }
+            if use_json_mode:
+                groq_kwargs["model_kwargs"] = {
+                    "response_format": {"type": "json_object"}
+                }
+            client = ChatGroq(**groq_kwargs)
 
         messages = [
             SystemMessage(content=system_prompt),
@@ -183,6 +189,7 @@ class OpenAIProvider(BaseLLMProvider):
         temperature: float,
         max_output_tokens: int,
         timeout_seconds: int,
+        use_json_mode: bool = True,
     ) -> RawLLMOutput:
         active_model = self.get_model()
         if self._injected_client is not None:
@@ -196,8 +203,9 @@ class OpenAIProvider(BaseLLMProvider):
                 "max_tokens": int(max_output_tokens),
                 "timeout": int(timeout_seconds),
                 "max_retries": 0,
-                "model_kwargs": {"response_format": {"type": "json_object"}},
             }
+            if use_json_mode:
+                kwargs["model_kwargs"] = {"response_format": {"type": "json_object"}}
             client = ChatOpenAI(**kwargs)
 
         messages = [

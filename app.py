@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -19,7 +20,7 @@ from services.document_service import DocumentService
 from services.embedding_service import EmbeddingService
 from services.graph_service import GraphService
 from services.indexing_service import IndexingService
-from services.llm_service import LLMService
+from services.llm_service import LLMService, _sanitize_error_text
 from services.mastery_service import MasteryService
 from services.math_evaluator import MathEvaluator
 from services.mistake_analysis_service import MistakeAnalysisService
@@ -53,12 +54,17 @@ st.set_page_config(
 )
 
 
+_LOGGER = logging.getLogger(__name__)
+_SERVICES_CACHE_VERSION = "3.2-multi-provider"
+
+
 @st.cache_resource
 def _init_services(
     db_path: str,
     upload_dir: str,
     extracted_dir: str,
     vector_db_path: str,
+    cache_version: str = _SERVICES_CACHE_VERSION,
 ) -> Dict[str, Any]:
     """Initialize local storage, SQLite DB, ChromaDB vector store, and all Phase 1–3 services."""
     db_p = Path(db_path)
@@ -302,6 +308,7 @@ def main() -> None:
         str(config.UPLOAD_DIR),
         str(config.EXTRACTED_DIR),
         str(config.VECTOR_DB_PATH),
+        cache_version=_SERVICES_CACHE_VERSION,
     )
     student_service: StudentService = services["student"]
     document_service: DocumentService = services["document"]
@@ -449,11 +456,26 @@ def main() -> None:
                 student_service=student_service,
                 document_service=document_service,
             )
-    except Exception:
+    except Exception as exc:
+        safe_detail = _sanitize_error_text(f"{type(exc).__name__}: {exc}")
+        _LOGGER.exception("Unhandled error rendering page '%s': %s", current_page, safe_detail)
+        st.session_state["last_unexpected_error"] = {
+            "page": current_page,
+            "error": safe_detail,
+        }
         st.error(
             "Something unexpected happened while loading this page. "
             "Please refresh or return to the dashboard."
         )
+        if current_page == "developer_tools":
+            st.caption(f"Diagnostic details: `{safe_detail}`")
+        else:
+            st.button(
+                "🏠 Return to Dashboard",
+                type="primary",
+                key="err_return_dashboard",
+                on_click=lambda: st.session_state.update({"current_page": "dashboard"}),
+            )
 
 
 if __name__ == "__main__":

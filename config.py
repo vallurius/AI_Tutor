@@ -118,7 +118,7 @@ CURRICULUM_ANALYSIS_VERSION: str = os.getenv(
 # ------------------------------------------------------------------
 # Phase 3: Diagnostic Assessment, Question Generation & Mastery
 # ------------------------------------------------------------------
-QUESTION_BATCH_SIZE: int = max(1, int(os.getenv("QUESTION_BATCH_SIZE", "5")))
+QUESTION_BATCH_SIZE: int = max(1, int(os.getenv("QUESTION_BATCH_SIZE", "3")))
 NUMERICAL_TOLERANCE: float = float(os.getenv("NUMERICAL_TOLERANCE", "0.001"))
 MASTERY_MIN_QUESTIONS: int = max(1, int(os.getenv("MASTERY_MIN_QUESTIONS", "3")))
 
