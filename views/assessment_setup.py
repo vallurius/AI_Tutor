@@ -314,12 +314,22 @@ def render_assessment_setup(
             st.session_state["active_assessment_id"] = assessment["id"]
             st.session_state["current_page"] = "assessment_session"
             st.rerun()
-        except (CurriculumConsentError, LLMServiceError, ValidationError, ServiceError) as exc:
+        except Exception as exc:
             prog.empty()
-            st.error(str(exc))
-            if not consent_ok:
-                st.caption("Grant consent above to enable AI question generation.")
+            # Handle service/LLM errors gracefully even across Streamlit hot-reload class identity shifts
+            err_names = {cls.__name__ for cls in type(exc).__mro__}
+            if err_names & {
+                "CurriculumConsentError",
+                "LLMServiceError",
+                "ValidationError",
+                "ServiceError",
+            }:
+                st.error(str(exc))
+                if not consent_ok:
+                    st.caption("Grant consent above to enable AI question generation.")
+                else:
+                    st.caption(
+                        "Any completed question batches were saved locally — click Start again to resume."
+                    )
             else:
-                st.caption(
-                    "Any completed question batches were saved locally — click Start again to resume."
-                )
+                raise

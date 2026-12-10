@@ -208,14 +208,23 @@ def _get_config_value(name: str, default: str = "") -> str:
     if val is not None and str(val).strip() != "":
         return str(val).strip()
 
-    # Fallback to Streamlit Community Cloud st.secrets when running deployed without .env
+    # Fallback to Streamlit Community Cloud st.secrets (top-level or 1-level nested [section])
     try:
         import streamlit as st
 
         if name in st.secrets:
             secret_val = st.secrets[name]
-            if secret_val is not None and str(secret_val).strip() != "":
-                return str(secret_val).strip()
+            if secret_val is not None and not hasattr(secret_val, "items"):
+                cleaned = str(secret_val).strip()
+                if cleaned != "":
+                    return cleaned
+        for _, section in st.secrets.items():
+            if hasattr(section, "items") and name in section:
+                secret_val = section[name]
+                if secret_val is not None and not hasattr(secret_val, "items"):
+                    cleaned = str(secret_val).strip()
+                    if cleaned != "":
+                        return cleaned
     except Exception:
         pass
 

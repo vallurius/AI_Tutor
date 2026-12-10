@@ -95,9 +95,13 @@ def render_curriculum_review(
                 bar.empty()
                 st.toast("Curriculum regenerated with your manual edits preserved!", icon="✅")
                 st.rerun()
-            except (CurriculumConsentError, LLMServiceError, ServiceError) as exc:
+            except Exception as exc:
                 bar.empty()
-                st.error(str(exc))
+                err_names = {cls.__name__ for cls in type(exc).__mro__}
+                if err_names & {"CurriculumConsentError", "LLMServiceError", "ServiceError"}:
+                    st.error(str(exc))
+                else:
+                    raise
 
     if not student.get("ai_consent_granted"):
         render_ai_consent_panel(student, student_service, key_prefix="rev_ai")

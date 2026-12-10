@@ -343,18 +343,23 @@ def render_processing_status(
             st.session_state["just_analyzed_subject"] = selected_subject
             st.session_state["current_page"] = "curriculum_dashboard"
             st.rerun()
-        except (CurriculumConsentError, LLMServiceError, ServiceError) as exc:
+        except Exception as exc:
             stage_bar.empty()
-            st.error(str(exc))
-            st.caption(
-                "Any completed analysis batches were checkpointed locally. "
-                "You can safely click **Retry** above to resume without losing progress."
-            )
-        except Exception:
-            stage_bar.empty()
-            st.error(
-                "Curriculum analysis could not be completed right now. Please click Retry."
-            )
+            err_names = {cls.__name__ for cls in type(exc).__mro__}
+            if err_names & {
+                "CurriculumConsentError",
+                "LLMServiceError",
+                "ServiceError",
+            }:
+                st.error(str(exc))
+                st.caption(
+                    "Any completed analysis batches were checkpointed locally. "
+                    "You can safely click **Retry** above to resume without losing progress."
+                )
+            else:
+                st.error(
+                    "Curriculum analysis could not be completed right now. Please click Retry."
+                )
 
     st.divider()
     nav_l, nav_r = st.columns([1, 1])

@@ -55,7 +55,31 @@ st.set_page_config(
 
 
 _LOGGER = logging.getLogger(__name__)
-_SERVICES_CACHE_VERSION = "3.2-multi-provider"
+_SERVICES_CACHE_VERSION = "3.3-multi-provider"
+
+_USER_SAFE_ERROR_NAMES = {
+    "ServiceError",
+    "ValidationError",
+    "NotFoundError",
+    "CurriculumConsentError",
+    "LLMServiceError",
+    "LLMConfigurationError",
+    "LLMAuthenticationError",
+    "LLMModelNotFoundError",
+    "LLMRateLimitError",
+    "LLMSpendLimitExceededError",
+    "LLMInvalidResponseError",
+    "DuplicateSubmissionError",
+    "DocumentValidationError",
+    "DuplicateDocumentError",
+    "DocumentProcessingError",
+    "DocumentAccessError",
+}
+
+
+def _is_user_safe_error(exc: Exception) -> bool:
+    """Match expected service/LLM exceptions even across Streamlit hot-reload module identity shifts."""
+    return any(cls.__name__ in _USER_SAFE_ERROR_NAMES for cls in type(exc).__mro__)
 
 
 @st.cache_resource
@@ -458,6 +482,9 @@ def main() -> None:
             )
     except Exception as exc:
         safe_detail = _sanitize_error_text(f"{type(exc).__name__}: {exc}")
+        if _is_user_safe_error(exc):
+            st.error(_sanitize_error_text(str(exc)))
+            return
         _LOGGER.exception("Unhandled error rendering page '%s': %s", current_page, safe_detail)
         st.session_state["last_unexpected_error"] = {
             "page": current_page,
