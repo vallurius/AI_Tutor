@@ -282,9 +282,11 @@ def render_student_profile(
                 completed_remaining = [s for s in remaining if s["onboarding_completed"]]
                 if completed_remaining:
                     st.session_state["active_student_id"] = completed_remaining[0]["id"]
+                    st.query_params["student_id"] = str(completed_remaining[0]["id"])
                     st.session_state["current_page"] = "dashboard"
                 else:
                     st.session_state.pop("active_student_id", None)
+                    st.query_params.pop("student_id", None)
                     st.session_state["current_page"] = "onboarding"
                     st.session_state["onboarding_step"] = 1
                 st.toast("Student profile and associated materials deleted.", icon="🗑️")

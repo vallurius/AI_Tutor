@@ -46,6 +46,7 @@ def _reset_onboarding_state() -> None:
 def _navigate_to_dashboard(student_id: int, completed_now: bool = False) -> None:
     """Set active student and navigate directly to the student dashboard."""
     st.session_state["active_student_id"] = student_id
+    st.query_params["student_id"] = str(student_id)
     st.session_state["current_page"] = "dashboard"
     if completed_now:
         st.session_state["just_completed_onboarding"] = True
@@ -64,6 +65,7 @@ def render_onboarding(
     step: int = int(st.session_state["onboarding_step"])
     all_students: List[Dict[str, Any]] = student_service.list_students()
     completed_students = [s for s in all_students if s["onboarding_completed"]]
+    draft_students = [s for s in all_students if not s["onboarding_completed"]]
 
     draft_student_id: Optional[int] = st.session_state.get("onboarding_student_id")
     draft_student: Optional[Dict[str, Any]] = (
@@ -87,7 +89,9 @@ def render_onboarding(
     render_stepper(step)
 
     if step == 1:
-        _render_step_1_profile(student_service, completed_students, draft_student)
+        _render_step_1_profile(
+            student_service, completed_students, draft_students, draft_student
+        )
     elif step == 2:
         if draft_student is None:
             st.session_state["onboarding_step"] = 1
@@ -113,9 +117,10 @@ def render_onboarding(
 def _render_step_1_profile(
     student_service: StudentService,
     completed_students: List[Dict[str, Any]],
+    draft_students: List[Dict[str, Any]],
     draft_student: Optional[Dict[str, Any]],
 ) -> None:
-    """Step 1: Select an existing returning student or create a new student profile."""
+    """Step 1: Select an existing returning/draft student or create a new student profile."""
     if completed_students and draft_student is None:
         st.markdown("#### 👋 Returning Students")
         st.caption(
@@ -148,6 +153,38 @@ def _render_step_1_profile(
                     use_container_width=True,
                 ):
                     _navigate_to_dashboard(student["id"], completed_now=False)
+
+        st.divider()
+
+    if draft_students and draft_student is None:
+        st.markdown("#### 📝 Resume Unfinished Profile Setup")
+        st.caption(
+            "These profiles were saved before finishing Step 5. Click to pick up right where you left off."
+        )
+        dcols = st.columns(min(3, len(draft_students)))
+        for idx, student in enumerate(draft_students):
+            with dcols[idx % len(dcols)]:
+                subj_count = len(student.get("subjects") or [])
+                st.markdown(
+                    f"""
+                    <div class="em-student-tile">
+                        <strong>{escape_html(student['name'])}</strong>
+                        <span class="em-badge em-badge-ocr" style="margin-left:0.35rem;">In Progress</span><br/>
+                        <span style="font-size:0.82rem;color:#475569;">
+                            {escape_html(student['grade_level'])} • {subj_count} subject(s)
+                        </span>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+                if st.button(
+                    f"Resume {student['name']}'s Setup →",
+                    key=f"onb_resume_{student['id']}",
+                    use_container_width=True,
+                ):
+                    st.session_state["onboarding_student_id"] = student["id"]
+                    st.session_state["onboarding_step"] = 3 if subj_count > 0 else 2
+                    st.rerun()
 
         st.divider()
 

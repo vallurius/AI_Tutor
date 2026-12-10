@@ -121,7 +121,7 @@ def _init_services(
 
 
 def _render_sidebar(
-    completed_students: List[Dict[str, Any]],
+    all_students: List[Dict[str, Any]],
     active_student: Optional[Dict[str, Any]],
 ) -> None:
     """Render branded navigation sidebar with multi-student switcher and collapsible dev tools."""
@@ -136,10 +136,10 @@ def _render_sidebar(
             unsafe_allow_html=True,
         )
 
-        if completed_students:
-            st.markdown("##### Active Student")
-            student_map = {s["id"]: s for s in completed_students}
-            option_ids = [s["id"] for s in completed_students]
+        if all_students:
+            st.markdown("##### Saved Student Profiles")
+            student_map = {s["id"]: s for s in all_students}
+            option_ids = [s["id"] for s in all_students]
 
             current_active_id = active_student["id"] if active_student else None
             select_options: List[Optional[int]] = (
@@ -151,25 +151,37 @@ def _render_sidebar(
                 else 0
             )
 
+            def _format_student_option(sid: Optional[int]) -> str:
+                if sid is None:
+                    return "— Select a student —"
+                s = student_map[sid]
+                suffix = "" if s["onboarding_completed"] else " • Setup in progress"
+                return f"{s['name']} ({s['grade_level']}{suffix})"
+
             chosen_id = st.selectbox(
                 "Switch student profile",
                 options=select_options,
                 index=current_index,
-                format_func=lambda sid: (
-                    "— Select a student —"
-                    if sid is None
-                    else f"{student_map[sid]['name']} ({student_map[sid]['grade_level']})"
-                ),
+                format_func=_format_student_option,
                 label_visibility="collapsed",
                 key="sidebar_student_switcher",
             )
 
             if chosen_id is not None and chosen_id != current_active_id:
+                chosen_student = student_map[chosen_id]
                 st.session_state["active_student_id"] = chosen_id
-                st.session_state["current_page"] = "dashboard"
-                st.session_state.pop("onboarding_student_id", None)
-                st.session_state.pop("onboarding_step", None)
+                st.query_params["student_id"] = str(chosen_id)
                 st.session_state.pop("curriculum_selected_subject", None)
+                if chosen_student["onboarding_completed"]:
+                    st.session_state["current_page"] = "dashboard"
+                    st.session_state.pop("onboarding_student_id", None)
+                    st.session_state.pop("onboarding_step", None)
+                else:
+                    st.session_state["current_page"] = "onboarding"
+                    st.session_state["onboarding_student_id"] = chosen_id
+                    st.session_state["onboarding_step"] = (
+                        3 if chosen_student.get("subjects") else 2
+                    )
                 st.rerun()
 
         current_page = st.session_state.get("current_page", "onboarding")
@@ -245,7 +257,25 @@ def main() -> None:
     llm_service: GroqLLMService = services["llm"]
 
     all_students = student_service.list_students()
-    completed_students = [s for s in all_students if s["onboarding_completed"]]
+
+    # Restore active student across browser refreshes via URL query parameter if available
+    if st.session_state.get("active_student_id") is None:
+        qp_sid = st.query_params.get("student_id")
+        if qp_sid:
+            try:
+                restored = student_service.get_student(int(qp_sid))
+                if restored is not None:
+                    st.session_state["active_student_id"] = restored["id"]
+                    if restored["onboarding_completed"]:
+                        st.session_state["current_page"] = "dashboard"
+                    else:
+                        st.session_state["current_page"] = "onboarding"
+                        st.session_state["onboarding_student_id"] = restored["id"]
+                        st.session_state["onboarding_step"] = (
+                            3 if restored.get("subjects") else 2
+                        )
+            except (TypeError, ValueError):
+                pass
 
     active_student_id = st.session_state.get("active_student_id")
     active_student: Optional[Dict[str, Any]] = (
@@ -256,6 +286,9 @@ def main() -> None:
 
     if active_student is None and active_student_id is not None:
         st.session_state.pop("active_student_id", None)
+        st.query_params.pop("student_id", None)
+    elif active_student is not None:
+        st.query_params["student_id"] = str(active_student["id"])
 
     if "current_page" not in st.session_state:
         st.session_state["current_page"] = "onboarding"
@@ -267,7 +300,7 @@ def main() -> None:
         current_page = "onboarding"
         st.session_state["current_page"] = "onboarding"
 
-    _render_sidebar(completed_students, active_student)
+    _render_sidebar(all_students, active_student)
 
     try:
         if current_page == "onboarding":

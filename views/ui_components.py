@@ -408,6 +408,21 @@ def render_upload_widget(
         use_container_width=False,
     )
 
+    # Display flash notifications from just-completed upload rerun
+    flash_key = f"{key_prefix}_upload_flash"
+    flash_data = st.session_state.pop(flash_key, None)
+    if isinstance(flash_data, dict):
+        if flash_data.get("success_count", 0) > 0:
+            st.success(
+                f"Successfully uploaded and extracted text from {flash_data['success_count']} document(s)!"
+            )
+        if flash_data.get("ocr_count", 0) > 0:
+            st.info(
+                f"Saved {flash_data['ocr_count']} scanned/image document(s) and marked them as **Pending OCR**."
+            )
+        for err in flash_data.get("errors") or []:
+            st.error(err)
+
     if upload_clicked and uploaded_files:
         final_subject = (
             custom_subject.strip()
@@ -466,20 +481,18 @@ def render_upload_widget(
 
         progress_bar.empty()
 
-        if success_count > 0:
-            st.success(
-                f"Successfully uploaded and extracted text from {success_count} document(s)!"
-            )
-        if ocr_count > 0:
-            st.info(
-                f"Saved {ocr_count} scanned/image document(s) and marked them as **Pending OCR**."
-            )
-        for err in errors:
-            st.error(err)
-
         if newly_uploaded:
             st.session_state[f"{key_prefix}_last_uploaded"] = newly_uploaded
             st.session_state[uploader_counter_key] += 1
+            st.session_state[flash_key] = {
+                "success_count": success_count,
+                "ocr_count": ocr_count,
+                "errors": errors,
+            }
+            st.rerun()
+        else:
+            for err in errors:
+                st.error(err)
 
     # Display immediate extraction preview of most recent uploads in this session
     recent_batch: List[Dict[str, Any]] = st.session_state.get(

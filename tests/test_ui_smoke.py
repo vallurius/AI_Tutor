@@ -267,3 +267,32 @@ def test_populated_library_and_curriculum_dashboard_render_cleanly(
     assert not at.exception
     at.button(key=f"btn_edit_{pdf_doc['id']}").click().run()
     assert not at.exception
+
+
+def test_unfinished_draft_student_remains_visible_and_resumable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify draft profiles created before finishing Step 5 are still visible and resumable."""
+    paths = _patch_storage(tmp_path, monkeypatch, "_draft")
+    from database.db_manager import DatabaseManager
+    from services.student_service import StudentService
+
+    db = DatabaseManager(paths["db_path"])
+    svc = StudentService(db, upload_dir=paths["up_dir"], extracted_dir=paths["ex_dir"])
+    draft = svc.create_student(
+        name="Kiran Rao",
+        grade_level="Grade 6",
+        subjects=["Mathematics"],
+        learning_preferences=["Visual explanations"],
+        onboarding_completed=False,
+    )
+
+    at = AppTest.from_file("app.py", default_timeout=25)
+    at.run()
+    assert not at.exception
+
+    # Draft profile appears under Resume Unfinished Profile Setup and resumes at Step 3
+    at.button(key=f"onb_resume_{draft['id']}").click().run()
+    assert not at.exception
+    assert at.session_state["onboarding_student_id"] == draft["id"]
+    assert at.session_state["onboarding_step"] == 3
