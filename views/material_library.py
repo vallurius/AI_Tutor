@@ -242,12 +242,18 @@ def _render_document_card(
                 ),
             )
 
-        # Helpful note when a scanned/image file needs attention
+        # Helpful note when a scanned PDF, image, or image-only document needs attention
         if get_learning_readiness_status(doc) == "Needs Attention":
-            st.caption(
-                "ℹ️ This scanned PDF or image needs text recognition (coming in a future update) "
-                "before it can be included in AI Curriculum Analysis."
-            )
+            if doc.get("file_extension") == ".docx":
+                st.caption(
+                    "ℹ️ This Word document appears to contain images without selectable text. "
+                    "Text recognition for embedded images is coming in a future update."
+                )
+            else:
+                st.caption(
+                    "ℹ️ This scanned PDF or image needs text recognition (coming in a future update) "
+                    "before it can be included in AI Curriculum Analysis."
+                )
 
         # Confirmation dialog for removing a document
         if st.session_state.get(delete_confirm_key, False):

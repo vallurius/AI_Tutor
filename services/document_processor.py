@@ -89,12 +89,15 @@ class DocumentProcessor:
             pages: List[Dict[str, Any]] = []
             formatted_sections: List[str] = []
             total_non_ws_chars = 0
+            pages_with_substantial_text = 0
 
             for page_index in range(page_count):
                 page = pdf_doc.load_page(page_index)
                 raw_text = (page.get_text("text") or "").strip()
                 non_ws = len("".join(raw_text.split()))
                 total_non_ws_chars += non_ws
+                if non_ws >= SCANNED_PDF_MIN_CHARS_PER_PAGE:
+                    pages_with_substantial_text += 1
 
                 page_num = page_index + 1
                 pages.append({"page": page_num, "text": raw_text})
@@ -102,9 +105,11 @@ class DocumentProcessor:
                     formatted_sections.append(f"--- Page {page_num} ---\n{raw_text}")
 
             avg_chars = total_non_ws_chars / float(page_count)
-            is_scanned = (
-                total_non_ws_chars < SCANNED_PDF_MIN_TOTAL_CHARS
-                or avg_chars < SCANNED_PDF_MIN_CHARS_PER_PAGE
+            # Flag as scanned only when there is virtually no selectable text overall,
+            # avoiding false positives on diagram-heavy slide decks or short formula sheets.
+            is_scanned = total_non_ws_chars < SCANNED_PDF_MIN_TOTAL_CHARS or (
+                avg_chars < (SCANNED_PDF_MIN_CHARS_PER_PAGE / 2.0)
+                and pages_with_substantial_text == 0
             )
 
             if is_scanned:
@@ -155,47 +160,60 @@ class DocumentProcessor:
         try:
             pages_chunks: List[List[str]] = [[]]
             body = document.element.body
-            has_embedded_images = bool(
-                body.xpath(".//*[local-name()='blip']")
-            )
+            has_embedded_images = bool(body.xpath(".//*[local-name()='blip']"))
 
-            # Traverse body children in order to preserve reading order of paragraphs and tables
-            for child in body.iterchildren():
-                tag = child.tag.split("}")[-1]
-                if tag == "p":
-                    # Check for explicit or Word-rendered page breaks inside paragraph runs
-                    has_page_break = bool(
-                        child.xpath(
-                            ".//*[local-name()='br' and @*[local-name()='type']='page'] "
-                            "| .//*[local-name()='lastRenderedPageBreak']"
+            def _walk_elements(container: Any) -> None:
+                """Recursively traverse paragraphs, tables, and Word content controls (<w:sdt>)."""
+                for child in container.iterchildren():
+                    tag = child.tag.split("}")[-1]
+                    if tag == "p":
+                        has_page_break = bool(
+                            child.xpath(
+                                ".//*[local-name()='br' and @*[local-name()='type']='page'] "
+                                "| .//*[local-name()='lastRenderedPageBreak']"
+                            )
                         )
-                    )
-                    text_parts = [
-                        t.text for t in child.xpath(".//*[local-name()='t']") if t.text
-                    ]
-                    para_text = "".join(text_parts).strip()
+                        text_parts = [
+                            t.text for t in child.xpath(".//*[local-name()='t']") if t.text
+                        ]
+                        para_text = "".join(text_parts).strip()
 
-                    if has_page_break and pages_chunks[-1]:
-                        pages_chunks.append([])
-                    if para_text:
-                        pages_chunks[-1].append(para_text)
+                        if has_page_break and pages_chunks[-1]:
+                            pages_chunks.append([])
+                        if para_text:
+                            pages_chunks[-1].append(para_text)
 
-                elif tag == "tbl":
-                    row_lines: List[str] = []
-                    for tr in child.xpath("./*[local-name()='tr']"):
-                        cell_texts: List[str] = []
-                        for tc in tr.xpath("./*[local-name()='tc']"):
-                            t_nodes = [
-                                t.text
-                                for t in tc.xpath(".//*[local-name()='t']")
-                                if t.text
-                            ]
-                            cell_texts.append("".join(t_nodes).strip())
-                        row_str = " | ".join(cell_texts).strip(" |")
-                        if row_str:
-                            row_lines.append(row_str)
-                    if row_lines:
-                        pages_chunks[-1].append("\n".join(row_lines))
+                    elif tag == "tbl":
+                        row_lines: List[str] = []
+                        for tr in child.xpath("./*[local-name()='tr']"):
+                            cell_texts: List[str] = []
+                            for tc in tr.xpath("./*[local-name()='tc']"):
+                                t_nodes = [
+                                    t.text
+                                    for t in tc.xpath(".//*[local-name()='t']")
+                                    if t.text
+                                ]
+                                cell_texts.append("".join(t_nodes).strip())
+                            row_str = " | ".join(cell_texts).strip(" |")
+                            if row_str:
+                                row_lines.append(row_str)
+                        if row_lines:
+                            pages_chunks[-1].append("\n".join(row_lines))
+
+                    elif tag in ("sdt", "sdtContent", "customXml", "smartTag"):
+                        _walk_elements(child)
+
+            _walk_elements(body)
+
+            # Fallback: extract text from headers/footers or nested text boxes if body had none
+            if not any(pages_chunks):
+                fallback_texts = [
+                    t.text.strip()
+                    for t in body.xpath(".//*[local-name()='t']")
+                    if t.text and t.text.strip()
+                ]
+                if fallback_texts:
+                    pages_chunks[0].append(" ".join(fallback_texts))
 
             non_empty_pages: List[Dict[str, Any]] = []
             formatted_sections: List[str] = []

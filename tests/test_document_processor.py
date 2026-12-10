@@ -137,3 +137,53 @@ def test_build_preview_truncates_long_text() -> None:
     assert truncated is True
     assert len(preview) <= 105
     assert preview.endswith("…")
+
+
+def test_docx_extracts_text_inside_content_controls_sdt() -> None:
+    """Verify DOCX files wrapping paragraphs in Word <w:sdt> content controls extract cleanly."""
+    import io
+    import docx
+    from docx.oxml import parse_xml
+
+    doc = docx.Document()
+    sdt_xml = (
+        '<w:sdt xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+        "<w:sdtContent><w:p><w:r><w:t>"
+        "Unit 3: Quadratic Functions and Vertex Form y = a(x - h)^2 + k"
+        "</w:t></w:r></w:p></w:sdtContent>"
+        "</w:sdt>"
+    )
+    doc.element.body.append(parse_xml(sdt_xml))
+    buf = io.BytesIO()
+    doc.save(buf)
+
+    processor = DocumentProcessor()
+    result = processor.process_file(buf.getvalue(), "template_study_guide.docx")
+
+    assert result.processing_status == STATUS_PROCESSED
+    assert result.requires_ocr is False
+    assert "Quadratic Functions" in result.extracted_text
+
+
+def test_diagram_heavy_pdf_with_real_text_not_falsely_flagged_as_scanned() -> None:
+    """A slide deck with several image-only pages plus a real text page should stay processed."""
+    import fitz
+
+    pdf = fitz.open()
+    for _ in range(4):
+        pdf.new_page()  # 4 diagram/blank pages
+    text_page = pdf.new_page()
+    text_page.insert_textbox(
+        fitz.Rect(50, 50, 500, 700),
+        "Unit 2: Laws of Motion — Force equals mass times acceleration (F = ma).",
+        fontsize=11,
+    )
+    raw = pdf.tobytes()
+    pdf.close()
+
+    processor = DocumentProcessor()
+    result = processor.process_file(raw, "physics_slides.pdf")
+
+    assert result.processing_status == STATUS_PROCESSED
+    assert result.requires_ocr is False
+    assert "Laws of Motion" in result.extracted_text
