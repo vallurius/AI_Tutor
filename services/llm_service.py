@@ -150,6 +150,8 @@ def _classify_exception(exc: Exception) -> str:
         return "json_mode_failed"
     if "length limit was reached" in msg or "lengthfinishreasonerror" in name or "max_tokens" in msg:
         return "length_limit"
+    if "insufficient_quota" in msg or "exceeded your current quota" in msg or "check your plan and billing" in msg:
+        return "quota_exceeded"
     if status_code == 429 or "ratelimit" in name or "rate limit" in msg or "quota" in msg or "429" in msg:
         return "rate_limit"
     if "timeout" in name or "timed out" in msg or "timeout" in msg:
@@ -388,6 +390,13 @@ class LLMService:
                     )
                     continue
 
+                if kind == "quota_exceeded":
+                    raise LLMRateLimitError(
+                        f"{provider.provider_name.title()} account quota or billing limit reached "
+                        "(insufficient_quota). Check your API credit balance / project spend limit on "
+                        "platform.openai.com (or switch LLM_PROVIDER in .env / Streamlit Secrets)."
+                    ) from None
+
                 is_retryable = kind in ("rate_limit", "timeout", "transient")
                 if is_retryable and attempt < effective_max_retries:
                     retry_hint = (
@@ -416,6 +425,13 @@ class LLMService:
                             extra = (
                                 " (Active provider: groq; OPENAI_API_KEY is not configured for fallback.)"
                             )
+                    else:
+                        safe_detail = _sanitize_error_text(str(exc), api_key)
+                        hint_sec = _extract_retry_after_seconds(exc)
+                        if hint_sec is not None:
+                            extra = f" (Temporary rate limit — try again in ~{int(round(hint_sec))}s.)"
+                        elif safe_detail:
+                            extra = f" (Detail: {safe_detail[:120]})"
                     raise LLMRateLimitError(
                         f"{provider.provider_name.title()} API rate limit or quota reached. "
                         f"Please wait a moment and click Retry.{extra}"

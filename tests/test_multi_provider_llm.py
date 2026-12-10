@@ -359,3 +359,37 @@ def test_openai_length_limit_retries_with_higher_output_token_headroom(
     assert len(openai_spy.calls) == 2
     assert openai_spy.calls[0]["max_output_tokens"] == 2048
     assert openai_spy.calls[1]["max_output_tokens"] == 8192
+
+
+def test_openai_insufficient_quota_fails_fast_with_clear_billing_message(
+    temp_env: Dict[str, Any],
+) -> None:
+    """insufficient_quota should NOT sleep/retry uselessly and should tell the user clearly."""
+    class Quota429(Exception):
+        status_code = 429
+
+    slept: List[float] = []
+    openai_spy = _SpyProvider(
+        "openai",
+        "gpt-5.4-mini",
+        [
+            Quota429(
+                "Error code: 429 - {'error': {'message': 'You exceeded your current quota, "
+                "please check your plan and billing details.', 'type': 'insufficient_quota'}}"
+            )
+        ],
+    )
+    svc = LLMService(
+        db_manager=temp_env["db"],
+        provider_name="openai",
+        providers={"openai": openai_spy},
+        max_retries=3,
+        daily_spend_limit_usd=5.0,
+        sleep_fn=lambda s: slept.append(s),
+    )
+    with pytest.raises(LLMRateLimitError) as exc_info:
+        svc.generate_structured_json("sys", "quota test", _SampleSchema, use_cache=False)
+
+    assert len(openai_spy.calls) == 1  # Failed fast, 0 useless retries!
+    assert slept == []
+    assert "insufficient_quota" in str(exc_info.value)
