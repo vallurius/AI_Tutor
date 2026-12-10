@@ -6,7 +6,7 @@ from typing import Any, Dict, List
 
 import streamlit as st
 
-from config import TOPIC_DIFFICULTY_LEVELS, is_groq_configured
+from config import TOPIC_DIFFICULTY_LEVELS, is_any_llm_configured
 from services.curriculum_service import CurriculumConsentError, CurriculumService
 from services.llm_service import LLMServiceError
 from services.student_service import ServiceError, StudentService, ValidationError
@@ -76,8 +76,8 @@ def render_curriculum_review(
             st.session_state["current_page"] = "curriculum_dashboard"
             st.rerun()
     with top_r:
-        groq_ready = is_groq_configured() or curriculum_service.llm.is_configured()
-        can_regen = bool(student.get("ai_consent_granted")) and groq_ready
+        llm_ready = is_any_llm_configured() or curriculum_service.llm.is_configured()
+        can_regen = bool(student.get("ai_consent_granted")) and llm_ready
         if st.button(
             "🔄 Regenerate AI Analysis (Preserves Edits)",
             disabled=not can_regen,

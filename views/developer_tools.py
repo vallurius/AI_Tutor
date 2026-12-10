@@ -8,7 +8,7 @@ import streamlit as st
 
 from config import MATERIAL_TYPES
 from services.document_service import DocumentService
-from services.llm_service import GroqLLMService
+from services.llm_service import LLMService
 from services.retrieval_service import RetrievalService
 from services.student_service import ServiceError, StudentService
 from services.vector_store_service import VectorStoreService
@@ -28,7 +28,7 @@ def render_developer_tools(
     document_service: DocumentService,
     retrieval_service: RetrievalService,
     vector_store: VectorStoreService,
-    llm_service: GroqLLMService,
+    llm_service: LLMService,
 ) -> None:
     """Render developer-only RAG retrieval testing, isolation check, and document extraction inspector."""
     st.markdown(
@@ -94,11 +94,12 @@ def render_developer_tools(
     selected_student = student_map[selected_sid]
     student_docs = document_service.list_documents(selected_sid)
 
-    tab_rag, tab_extract, tab_assess = st.tabs(
+    tab_rag, tab_extract, tab_assess, tab_llm = st.tabs(
         [
             "🔍 RAG Semantic Retrieval Tester",
             "📄 Document Extraction & Indexing Inspector",
             "🧪 Assessment & Question Diagnostics",
+            "💰 LLM Providers, Usage & Costs",
         ]
     )
 
@@ -125,6 +126,9 @@ def render_developer_tools(
             selected_sid=selected_sid,
             db_manager=document_service.db,
         )
+
+    with tab_llm:
+        _render_llm_provider_cost_tab(llm_service=llm_service)
 
 
 def _render_rag_tester_tab(
@@ -393,3 +397,66 @@ def _render_assessment_diagnostics_tab(
                     f"Confidence: `{ans['evaluation_confidence']}` • "
                     f"Needs Review: `{ans['needs_review']}`"
                 )
+
+
+def _render_llm_provider_cost_tab(llm_service: LLMService) -> None:
+    """Display active LLM provider configuration, daily spend limit, and per-provider token/cost usage."""
+    status = llm_service.get_provider_status()
+    summary = llm_service.get_usage_summary()
+    by_provider = llm_service.get_usage_by_provider()
+
+    st.markdown("##### Active Provider & Safety Limits")
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("Primary Provider", status["active_provider"].upper(), status["active_model"])
+    c2.metric(
+        "Groq → OpenAI Fallback",
+        "Enabled" if status["openai_fallback_enabled"] else "Disabled",
+        "Rate-limit fallback",
+    )
+    c3.metric("Max Output Tokens", str(status["max_output_tokens"]), "Per API call")
+    limit = float(status["daily_spend_limit_usd"])
+    today = float(status["today_spend_usd"])
+    c4.metric(
+        "Today's Spend",
+        f"${today:.4f}",
+        f"Limit: ${limit:.2f} USD" if limit > 0 else "No daily cap",
+    )
+
+    if limit > 0:
+        pct = min(1.0, today / limit)
+        st.progress(pct, text=f"Daily spend cap usage: ${today:.4f} / ${limit:.2f} USD ({pct * 100:.1f}%)")
+
+    with st.container(border=True):
+        st.markdown("**Configured Providers** *(API keys are never displayed)*")
+        st.markdown(
+            f"- **Groq:** `{'Configured' if status['groq_configured'] else 'Not Configured'}` • "
+            f"Model: `{status['groq_model']}`\n"
+            f"- **OpenAI:** `{'Configured' if status['openai_configured'] else 'Not Configured'}` • "
+            f"Model: `{status['openai_model']}`"
+        )
+
+    st.markdown("##### API Usage & Estimated Cost by Provider")
+    if not by_provider:
+        st.info("No LLM API calls recorded yet.")
+    else:
+        for prov_name, pdata in by_provider.items():
+            with st.container(border=True):
+                p1, p2, p3, p4 = st.columns(4)
+                p1.metric(
+                    f"{prov_name.upper()} Calls",
+                    str(pdata["total_calls"]),
+                    f"{pdata['cache_hits']} cached • {pdata['fallback_calls']} fallback",
+                )
+                p2.metric("Input Tokens", f"{pdata['prompt_tokens']:,}")
+                p3.metric("Output Tokens", f"{pdata['completion_tokens']:,}")
+                p4.metric(
+                    "Est. Total Cost",
+                    f"${pdata['estimated_cost_usd']:.4f}",
+                    f"Today: ${pdata['today_spend_usd']:.4f}",
+                )
+
+    st.caption(
+        f"Cumulative estimated spend across all providers: **${summary['estimated_cost_usd']:.4f} USD** "
+        f"({summary['total_calls']} calls, {summary['cache_hits']} cache hits, {summary['fallback_calls']} fallback calls). "
+        "Embeddings (`all-MiniLM-L6-v2`), OCR (`RapidOCR`), and math grading (`SymPy`) run 100% locally at $0 API cost."
+    )

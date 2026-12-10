@@ -211,43 +211,42 @@ def render_ai_consent_panel(
     student_service: StudentService,
     key_prefix: str,
 ) -> bool:
-    """Render explicit parent/authorized-user consent notice before sending academic excerpts to Groq."""
+    """Render explicit parent/authorized-user consent notice before sending academic excerpts to AI providers."""
     if student.get("ai_consent_granted"):
         st.markdown(
-            '<div class="em-privacy-note">✅ <strong>AI Curriculum Analysis Consent Active:</strong> '
-            "Embeddings and vector search run locally on this device. Only academic study material excerpts, "
-            "subject, and grade level (never student name or school) are sent to Groq when you click Generate.</div>",
+            '<div class="em-privacy-note">✅ <strong>AI Analysis Consent Active:</strong> '
+            "Embeddings, local OCR, vector search, and math validation run locally on this device. "
+            "Only academic study material excerpts, subject, and grade level (never student name or school) "
+            "are sent to your configured AI provider (Groq or OpenAI) when you click Generate.</div>",
             unsafe_allow_html=True,
         )
         return True
 
     st.markdown(
-        """
-        <div class="em-consent-box">
-            <strong>🛡️ Parent / Authorized User Consent Required for AI Curriculum Analysis</strong><br/>
-            <ul style="margin:0.4rem 0 0.25rem 1.1rem; padding:0;">
-                <li><strong>Local Processing:</strong> Document text extraction, embeddings (<code>all-MiniLM-L6-v2</code>), and ChromaDB vector storage run <strong>100% locally</strong> on your computer.</li>
-                <li><strong>External AI Analysis:</strong> When you explicitly run AI Curriculum Analysis, relevant academic excerpts, subject name, and grade level are sent to <strong>Groq</strong> to build a structured curriculum.</li>
-                <li><strong>Privacy Minimization:</strong> Student names, school names, and unnecessary personal details are <strong>never</strong> sent to Groq.</li>
-                <li><em>Note:</em> Formal third-party children's privacy compliance review has not been performed; please ensure authorized adult supervision before enabling external AI processing.</li>
-            </ul>
-        </div>
-        """,
+        '<div class="em-consent-box">'
+        '<strong>🛡️ Parent / Authorized User Consent Required for External AI Features</strong><br/>'
+        '<ul style="margin:0.4rem 0 0.25rem 1.1rem; padding:0;">'
+        '<li><strong>Local Processing:</strong> Document extraction, local OCR, embeddings, vector storage, and mathematical grading run <strong>100% locally</strong> on this device.</li>'
+        '<li><strong>External AI Provider:</strong> When you explicitly run Curriculum Analysis or generate new questions, relevant academic excerpts, subject name, and grade level are sent to your configured provider (<strong>Groq</strong> or <strong>OpenAI</strong>).</li>'
+        '<li><strong>Privacy Minimization:</strong> Student names, school names, and unnecessary personal details are <strong>never</strong> sent to external AI providers.</li>'
+        '<li><em>Note:</em> Formal third-party children\'s privacy compliance review has not been performed; please ensure authorized adult supervision before enabling external AI processing.</li>'
+        '</ul>'
+        '</div>',
         unsafe_allow_html=True,
     )
 
     agree = st.checkbox(
-        "I am a parent or authorized user and consent to sending academic study material excerpts to Groq for curriculum analysis.",
+        "I am a parent or authorized user and consent to sending academic study material excerpts to the configured AI provider (Groq or OpenAI).",
         key=f"{key_prefix}_consent_chk_{student['id']}",
     )
     if st.button(
-        "Grant Consent & Enable AI Curriculum Analysis",
+        "Grant Consent & Enable AI Features",
         type="primary",
         disabled=not agree,
         key=f"{key_prefix}_consent_btn_{student['id']}",
     ):
         student_service.set_ai_consent(student["id"], granted=True)
-        st.toast("Consent recorded. You can now run AI Curriculum Analysis.", icon="✅")
+        st.toast("Consent recorded. AI features are now enabled.", icon="✅")
         st.rerun()
 
     return False

@@ -53,7 +53,7 @@ _TRANSFORMS = standard_transformations + (
 )
 
 _UNIT_SUFFIX_RE = re.compile(
-    r"^\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?(?:/\d+)?)\s*([a-zA-Z%/^23°]+(?:\s*/\s*[a-zA-Z]+)?)\s*$"
+    r"^\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?(?:/\d+)?)\s*([a-zA-Z%°][a-zA-Z%/^23°]*(?:\s*/\s*[a-zA-Z]+)?)\s*$"
 )
 _COORD_POINT_RE = re.compile(r"^\s*\(\s*([^,]+)\s*,\s*([^,]+)\s*\)\s*$")
 _INEQ_RE = re.compile(r"(<=|>=|<|>)")
@@ -142,6 +142,27 @@ def _latex_to_sympy_str(raw: str) -> str:
     return text.strip()
 
 
+_SAFE_GLOBALS: Dict[str, Any] = {
+    "__builtins__": {},
+    "Integer": sp.Integer,
+    "Float": sp.Float,
+    "Rational": sp.Rational,
+    "Symbol": sp.Symbol,
+    "Function": sp.Function,
+    "Mul": sp.Mul,
+    "Add": sp.Add,
+    "Pow": sp.Pow,
+    "Abs": sp.Abs,
+    "sqrt": sp.sqrt,
+    "pi": sp.pi,
+    "E": sp.E,
+    "sin": sp.sin,
+    "cos": sp.cos,
+    "tan": sp.tan,
+    "log": sp.log,
+}
+
+
 class MathEvaluator:
     """Safely parses and compares mathematical answers without arbitrary code execution."""
 
@@ -159,7 +180,7 @@ class MathEvaluator:
             expr = parse_expr(
                 cleaned,
                 local_dict=_SAFE_SYMBOLS,
-                global_dict={"__builtins__": {}},
+                global_dict=_SAFE_GLOBALS,
                 transformations=_TRANSFORMS,
                 evaluate=True,
             )

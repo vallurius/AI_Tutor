@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Dict, List, Set
+from typing import Dict, List, Set, Tuple
 
 from dotenv import load_dotenv
 
@@ -38,10 +38,17 @@ MAX_UPLOAD_SIZE_MB: int = int(os.getenv("MAX_UPLOAD_SIZE_MB", "25"))
 MAX_UPLOAD_SIZE_BYTES: int = MAX_UPLOAD_SIZE_MB * 1024 * 1024
 
 # ------------------------------------------------------------------
-# Phase 2: Groq LLM, Local Embeddings, Chunking & Indexing Settings
+# Phase 2 & Multi-Provider LLM Settings (Groq + OpenAI)
 # ------------------------------------------------------------------
+DEFAULT_LLM_PROVIDER: str = "groq"
+SUPPORTED_LLM_PROVIDERS: Tuple[str, ...] = ("groq", "openai")
+
 DEFAULT_GROQ_MODEL: str = "openai/gpt-oss-120b"
+DEFAULT_OPENAI_MODEL: str = "gpt-5.4-mini"
+
 GROQ_MODEL: str = os.getenv("GROQ_MODEL", DEFAULT_GROQ_MODEL).strip() or DEFAULT_GROQ_MODEL
+OPENAI_MODEL: str = os.getenv("OPENAI_MODEL", DEFAULT_OPENAI_MODEL).strip() or DEFAULT_OPENAI_MODEL
+
 GROQ_TEMPERATURE: float = float(os.getenv("GROQ_TEMPERATURE", "0.1"))
 GROQ_TIMEOUT_SECONDS: int = int(os.getenv("GROQ_TIMEOUT_SECONDS", "45"))
 GROQ_MAX_RETRIES: int = int(os.getenv("GROQ_MAX_RETRIES", "3"))
@@ -51,6 +58,49 @@ GROQ_MAX_REQUESTS_PER_ANALYSIS: int = int(
 GROQ_MAX_INPUT_CHARS_PER_BATCH: int = int(
     os.getenv("GROQ_MAX_INPUT_CHARS_PER_BATCH", "14000")
 )
+
+LLM_MAX_OUTPUT_TOKENS: int = max(256, int(os.getenv("LLM_MAX_OUTPUT_TOKENS", "2048")))
+LLM_DAILY_SPEND_LIMIT_USD: float = max(
+    0.0, float(os.getenv("LLM_DAILY_SPEND_LIMIT_USD", "0.50"))
+)
+
+# Estimated token pricing in USD per 1,000,000 tokens: (input_rate, output_rate)
+LLM_PRICING_PER_1M_TOKENS: Dict[str, Tuple[float, float]] = {
+    # OpenAI models
+    "gpt-5.4-mini": (0.40, 1.60),
+    "gpt-5-mini": (0.25, 2.00),
+    "gpt-4o-mini": (0.15, 0.60),
+    "gpt-4.1-mini": (0.40, 1.60),
+    "gpt-4.1-nano": (0.10, 0.40),
+    # Groq-hosted models
+    "openai/gpt-oss-120b": (0.15, 0.60),
+    "openai/gpt-oss-20b": (0.075, 0.30),
+    "qwen/qwen3.8-27b": (0.20, 0.60),
+    "allam-2-7b": (0.05, 0.08),
+}
+_DEFAULT_PROVIDER_PRICING: Dict[str, Tuple[float, float]] = {
+    "openai": (0.40, 1.60),
+    "groq": (0.15, 0.60),
+}
+
+
+def estimate_llm_cost_usd(
+    provider: str,
+    model: str,
+    prompt_tokens: int,
+    completion_tokens: int,
+) -> float:
+    """Estimate USD cost from token counts using configured per-1M-token rates."""
+    model_key = (model or "").strip().lower()
+    prov_key = (provider or "groq").strip().lower()
+    in_rate, out_rate = LLM_PRICING_PER_1M_TOKENS.get(
+        model_key,
+        _DEFAULT_PROVIDER_PRICING.get(prov_key, (0.25, 1.00)),
+    )
+    cost = (max(0, int(prompt_tokens)) / 1_000_000.0) * in_rate + (
+        max(0, int(completion_tokens)) / 1_000_000.0
+    ) * out_rate
+    return round(cost, 6)
 
 EMBEDDING_MODEL: str = os.getenv(
     "EMBEDDING_MODEL", "sentence-transformers/all-MiniLM-L6-v2"
@@ -168,6 +218,70 @@ def get_groq_model() -> str:
 def is_groq_configured() -> bool:
     """Return True if a non-placeholder GROQ_API_KEY is configured."""
     return bool(get_groq_api_key())
+
+
+def get_openai_api_key() -> str:
+    """Read OPENAI_API_KEY fresh from environment without exposing it in logs or UI."""
+    load_dotenv(dotenv_path=BASE_DIR / ".env", override=True)
+    key = os.getenv("OPENAI_API_KEY", "").strip()
+    if key.lower() in ("", "your_openai_api_key_here", "your-api-key", "changeme"):
+        return ""
+    return key
+
+
+def get_openai_model() -> str:
+    """Read OPENAI_MODEL fresh from environment (defaults to gpt-5.4-mini)."""
+    load_dotenv(dotenv_path=BASE_DIR / ".env", override=True)
+    model = os.getenv("OPENAI_MODEL", DEFAULT_OPENAI_MODEL).strip()
+    return model or DEFAULT_OPENAI_MODEL
+
+
+def is_openai_configured() -> bool:
+    """Return True if a non-placeholder OPENAI_API_KEY is configured."""
+    return bool(get_openai_api_key())
+
+
+def get_llm_provider() -> str:
+    """Return active primary LLM provider ('groq' or 'openai'), defaulting to Groq when configured."""
+    load_dotenv(dotenv_path=BASE_DIR / ".env", override=True)
+    raw = os.getenv("LLM_PROVIDER", DEFAULT_LLM_PROVIDER).strip().lower()
+    if raw in SUPPORTED_LLM_PROVIDERS:
+        return raw
+    return DEFAULT_LLM_PROVIDER
+
+
+def is_openai_fallback_enabled() -> bool:
+    """Return True only when Groq -> OpenAI rate-limit fallback is explicitly enabled."""
+    load_dotenv(dotenv_path=BASE_DIR / ".env", override=True)
+    raw = os.getenv("LLM_ENABLE_OPENAI_FALLBACK", "false").strip().lower()
+    return raw in ("1", "true", "yes", "on")
+
+
+def get_llm_max_output_tokens() -> int:
+    """Read configurable max output token limit from environment."""
+    load_dotenv(dotenv_path=BASE_DIR / ".env", override=True)
+    try:
+        val = int(os.getenv("LLM_MAX_OUTPUT_TOKENS", str(LLM_MAX_OUTPUT_TOKENS)))
+        return max(128, val)
+    except ValueError:
+        return LLM_MAX_OUTPUT_TOKENS
+
+
+def get_llm_daily_spend_limit_usd() -> float:
+    """Read configurable daily spending limit in USD from environment."""
+    load_dotenv(dotenv_path=BASE_DIR / ".env", override=True)
+    try:
+        val = float(
+            os.getenv("LLM_DAILY_SPEND_LIMIT_USD", str(LLM_DAILY_SPEND_LIMIT_USD))
+        )
+        return max(0.0, val)
+    except ValueError:
+        return LLM_DAILY_SPEND_LIMIT_USD
+
+
+def is_any_llm_configured() -> bool:
+    """Return True if at least one supported LLM provider (Groq or OpenAI) is configured."""
+    return is_groq_configured() or is_openai_configured()
 
 
 # ------------------------------------------------------------------

@@ -91,8 +91,14 @@ Required / configurable variables:
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `GROQ_API_KEY` | *(required for AI analysis)* | Groq API key loaded from `.env` (never shown in UI/logs) |
+| `LLM_PROVIDER` | `groq` | Primary LLM provider (`groq` or `openai`; Groq remains default when configured) |
+| `LLM_ENABLE_OPENAI_FALLBACK` | `false` | Set `true` to automatically fall back to OpenAI when Groq hits rate limits |
+| `LLM_DAILY_SPEND_LIMIT_USD` | `0.50` | Hard daily estimated spend limit enforced before live API calls |
+| `LLM_MAX_OUTPUT_TOKENS` | `2048` | Maximum output tokens per LLM completion |
+| `GROQ_API_KEY` | *(optional if using OpenAI)* | Groq API key loaded from `.env` (never shown in UI/logs) |
 | `GROQ_MODEL` | `openai/gpt-oss-120b` | Configurable Groq LLM model (e.g., `openai/gpt-oss-120b`, `openai/gpt-oss-20b`, `qwen/qwen3.8-27b`) |
+| `OPENAI_API_KEY` | *(optional if using Groq)* | OpenAI API key loaded from `.env` (never shown in UI/logs) |
+| `OPENAI_MODEL` | `gpt-5.4-mini` | Configurable OpenAI LLM model |
 | `GROQ_TEMPERATURE` | `0.1` | Low temperature for structured curriculum accuracy |
 | `GROQ_TIMEOUT_SECONDS` | `45` | Request timeout per Groq call |
 | `GROQ_MAX_RETRIES` | `3` | Bounded exponential backoff retries on transient/rate-limit errors |

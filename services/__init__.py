@@ -15,6 +15,12 @@ from services.document_service import (
 from services.embedding_service import EmbeddingService, EmbeddingServiceError
 from services.graph_service import GraphService
 from services.indexing_service import IndexingService
+from services.llm_providers import (
+    BaseLLMProvider,
+    GroqProvider,
+    OpenAIProvider,
+    RawLLMOutput,
+)
 from services.llm_service import (
     GroqLLMService,
     LLMAuthenticationError,
@@ -23,7 +29,9 @@ from services.llm_service import (
     LLMInvalidResponseError,
     LLMModelNotFoundError,
     LLMRateLimitError,
+    LLMService,
     LLMServiceError,
+    LLMSpendLimitExceededError,
 )
 from services.mastery_service import MasteryService
 from services.math_evaluator import MathCheckResult, MathEvaluator
@@ -44,6 +52,7 @@ from services.vector_store_service import VectorStoreError, VectorStoreService
 __all__ = [
     "AnswerEvaluator",
     "AssessmentService",
+    "BaseLLMProvider",
     "ChunkingService",
     "CurriculumConsentError",
     "CurriculumService",
@@ -59,6 +68,7 @@ __all__ = [
     "ExtractionResult",
     "GraphService",
     "GroqLLMService",
+    "GroqProvider",
     "IndexingService",
     "LLMAuthenticationError",
     "LLMCallResult",
@@ -66,15 +76,19 @@ __all__ = [
     "LLMInvalidResponseError",
     "LLMModelNotFoundError",
     "LLMRateLimitError",
+    "LLMService",
     "LLMServiceError",
+    "LLMSpendLimitExceededError",
     "MasteryService",
     "MathCheckResult",
     "MathEvaluator",
     "MistakeAnalysisService",
     "NotFoundError",
     "OCRService",
+    "OpenAIProvider",
     "QuestionGenerator",
     "QuestionValidator",
+    "RawLLMOutput",
     "RecommendationService",
     "RetrievalService",
     "ServiceError",

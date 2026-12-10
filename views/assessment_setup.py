@@ -13,7 +13,7 @@ from config import (
     ASSESSMENT_STATUS_IN_PROGRESS,
     ASSESSMENT_STATUS_PAUSED,
     QUESTION_FORMAT_PRESETS,
-    is_groq_configured,
+    is_any_llm_configured,
 )
 from services.assessment_service import AssessmentService
 from services.curriculum_service import CurriculumConsentError, CurriculumService
@@ -262,10 +262,10 @@ def render_assessment_setup(
 
     # Consent check (only blocks if new Groq generation is required and consent missing)
     consent_ok = render_ai_consent_panel(student, student_service, key_prefix="assess_setup")
-    groq_ready = is_groq_configured() or assessment_service.generator.llm.is_configured()
-    if not groq_ready:
+    llm_ready = is_any_llm_configured() or assessment_service.generator.llm.is_configured()
+    if not llm_ready:
         st.caption(
-            "ℹ️ If your question bank doesn't have enough cached questions yet, a valid `GROQ_API_KEY` in `.env` is needed to generate new ones."
+            "ℹ️ If your question bank doesn't have enough cached questions yet, configure `GROQ_API_KEY` or `OPENAI_API_KEY` in `.env`."
         )
 
     start_col, back_col = st.columns([1.6, 1])

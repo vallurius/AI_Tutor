@@ -1,4 +1,4 @@
-"""Reusable Groq LLM service with LangChain, Pydantic validation, retries, caching, and usage tracking."""
+"""Provider-agnostic LLM service supporting Groq and OpenAI with caching, fallback, and daily spend caps."""
 
 from __future__ import annotations
 
@@ -10,41 +10,52 @@ import time
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, Optional, Type, TypeVar
 
-from langchain_core.messages import HumanMessage, SystemMessage
-from langchain_groq import ChatGroq
 from pydantic import BaseModel, ValidationError as PydanticValidationError
 
 from config import (
     GROQ_MAX_RETRIES,
     GROQ_TEMPERATURE,
     GROQ_TIMEOUT_SECONDS,
-    get_groq_api_key,
-    get_groq_model,
+    estimate_llm_cost_usd,
+    get_llm_daily_spend_limit_usd,
+    get_llm_max_output_tokens,
+    get_llm_provider,
+    is_openai_fallback_enabled,
 )
 from database.db_manager import DatabaseManager
+from services.llm_providers import (
+    BaseLLMProvider,
+    GroqProvider,
+    OpenAIProvider,
+    RawLLMOutput,
+)
 from services.student_service import ServiceError
 
 T = TypeVar("T", bound=BaseModel)
 
 
 class LLMServiceError(ServiceError):
-    """Base user-safe error for LLM operations (never contains API keys)."""
+    """Base user-safe error for LLM operations (never exposes API keys)."""
 
 
 class LLMConfigurationError(LLMServiceError):
-    """Raised when GROQ_API_KEY is missing or unconfigured."""
+    """Raised when the selected LLM provider has no valid API key configured."""
 
 
 class LLMAuthenticationError(LLMServiceError):
-    """Raised when Groq rejects the configured API key."""
+    """Raised when the provider rejects the configured API key."""
 
 
 class LLMModelNotFoundError(LLMServiceError):
-    """Raised when the configured Groq model does not exist or is unavailable."""
+    """Raised when the configured model does not exist or is unavailable."""
 
 
 class LLMRateLimitError(LLMServiceError):
-    """Raised when Groq API rate limits or quotas are exceeded."""
+    """Raised when provider API rate limits or quotas are exceeded."""
+
+
+class LLMSpendLimitExceededError(LLMServiceError):
+    """Raised when today's estimated API spend reaches the configured daily limit."""
 
 
 class LLMInvalidResponseError(LLMServiceError):
@@ -53,15 +64,18 @@ class LLMInvalidResponseError(LLMServiceError):
 
 @dataclass
 class LLMCallResult:
-    """Wrapper returning validated Pydantic data alongside token usage and cache status."""
+    """Validated Pydantic response with provider, token usage, cost, fallback, and cache info."""
 
     data: Any
     raw_json: str
     model: str
+    provider: str = "groq"
     cached: bool = False
+    fallback_used: bool = False
     prompt_tokens: int = 0
     completion_tokens: int = 0
     total_tokens: int = 0
+    estimated_cost_usd: float = 0.0
 
 
 def _extract_json_payload(raw_text: str) -> str:
@@ -70,12 +84,10 @@ def _extract_json_payload(raw_text: str) -> str:
     if not text:
         raise LLMInvalidResponseError("The AI model returned an empty response.")
 
-    # Strip ```json ... ``` fences if present
     fence_match = re.search(r"```(?:json)?\s*([\s\S]*?)```", text, flags=re.IGNORECASE)
     if fence_match:
         text = fence_match.group(1).strip()
 
-    # Locate outer JSON object boundaries if extra prose surrounds JSON
     first_brace = text.find("{")
     last_brace = text.rfind("}")
     if first_brace != -1 and last_brace != -1 and last_brace > first_brace:
@@ -84,52 +96,18 @@ def _extract_json_payload(raw_text: str) -> str:
     return text
 
 
-def _sanitize_error_text(text: str, api_key: str) -> str:
-    """Ensure API key material can never leak into logs or error messages."""
+def _sanitize_error_text(text: str, api_key: str = "") -> str:
+    """Ensure Groq (gsk_*) and OpenAI (sk-*) API keys can never leak into logs or UI."""
     cleaned = str(text or "")
     if api_key:
         cleaned = cleaned.replace(api_key, "[REDACTED]")
     cleaned = re.sub(r"gsk_[A-Za-z0-9_-]+", "[REDACTED_KEY]", cleaned)
+    cleaned = re.sub(r"sk-[A-Za-z0-9_-]+", "[REDACTED_KEY]", cleaned)
     return cleaned
 
 
-def _extract_token_usage(response: Any) -> Dict[str, int]:
-    """Extract token counts from LangChain AIMessage metadata when available."""
-    prompt_tokens = 0
-    completion_tokens = 0
-    total_tokens = 0
-
-    usage_meta = getattr(response, "usage_metadata", None)
-    if isinstance(usage_meta, dict):
-        prompt_tokens = int(usage_meta.get("input_tokens") or 0)
-        completion_tokens = int(usage_meta.get("output_tokens") or 0)
-        total_tokens = int(
-            usage_meta.get("total_tokens") or (prompt_tokens + completion_tokens)
-        )
-        return {
-            "prompt_tokens": prompt_tokens,
-            "completion_tokens": completion_tokens,
-            "total_tokens": total_tokens,
-        }
-
-    resp_meta = getattr(response, "response_metadata", None)
-    if isinstance(resp_meta, dict):
-        token_usage = resp_meta.get("token_usage") or resp_meta.get("usage") or {}
-        if isinstance(token_usage, dict):
-            prompt_tokens = int(token_usage.get("prompt_tokens") or 0)
-            completion_tokens = int(token_usage.get("completion_tokens") or 0)
-            total_tokens = int(
-                token_usage.get("total_tokens") or (prompt_tokens + completion_tokens)
-            )
-    return {
-        "prompt_tokens": prompt_tokens,
-        "completion_tokens": completion_tokens,
-        "total_tokens": total_tokens,
-    }
-
-
 def _classify_exception(exc: Exception) -> str:
-    """Classify provider exceptions into auth, rate_limit, timeout, or transient."""
+    """Classify provider exceptions into auth, model_not_found, rate_limit, timeout, or transient."""
     name = type(exc).__name__.lower()
     msg = str(exc).lower()
     status_code = getattr(exc, "status_code", None)
@@ -147,71 +125,127 @@ def _classify_exception(exc: Exception) -> str:
     return "unknown"
 
 
-class GroqLLMService:
-    """Reusable Groq LLM client with structured JSON validation, caching, backoff, and usage logs."""
+class LLMService:
+    """Reusable provider-agnostic LLM service for all curriculum, assessment, and future AI agents."""
 
     def __init__(
         self,
         db_manager: Optional[DatabaseManager] = None,
-        model: Optional[str] = None,
+        provider_name: Optional[str] = None,
+        providers: Optional[Dict[str, BaseLLMProvider]] = None,
         temperature: float = GROQ_TEMPERATURE,
         timeout_seconds: int = GROQ_TIMEOUT_SECONDS,
         max_retries: int = GROQ_MAX_RETRIES,
-        api_key_provider: Optional[Callable[[], str]] = None,
-        chat_client: Optional[Any] = None,
+        max_output_tokens: Optional[int] = None,
+        daily_spend_limit_usd: Optional[float] = None,
+        enable_openai_fallback: Optional[bool] = None,
         sleep_fn: Callable[[float], None] = time.sleep,
     ) -> None:
         self.db = db_manager
-        self._explicit_model = (model or "").strip() or None
+        self._explicit_provider = (provider_name or "").strip().lower() or None
+        self._providers: Dict[str, BaseLLMProvider] = (
+            dict(providers)
+            if providers is not None
+            else {
+                "groq": GroqProvider(),
+                "openai": OpenAIProvider(),
+            }
+        )
         self.temperature = float(temperature)
         self.timeout_seconds = int(timeout_seconds)
         self.max_retries = max(0, int(max_retries))
-        self._api_key_provider = api_key_provider or get_groq_api_key
-        self._injected_client = chat_client
+        self._explicit_max_output_tokens = (
+            int(max_output_tokens) if max_output_tokens is not None else None
+        )
+        self._explicit_daily_spend_limit = (
+            float(daily_spend_limit_usd) if daily_spend_limit_usd is not None else None
+        )
+        self._explicit_fallback = enable_openai_fallback
         self._sleep = sleep_fn
 
     @property
+    def active_provider_name(self) -> str:
+        """Return configured primary provider ('groq' default if configured, or 'openai')."""
+        chosen = self._explicit_provider or get_llm_provider()
+        if chosen in self._providers:
+            return chosen
+        return "groq" if "groq" in self._providers else next(iter(self._providers))
+
+    @property
     def model(self) -> str:
-        """Return explicit model override or latest GROQ_MODEL from .env."""
-        return self._explicit_model or get_groq_model()
+        """Return active model name for the primary provider."""
+        return self._providers[self.active_provider_name].get_model()
+
+    @property
+    def max_output_tokens(self) -> int:
+        return (
+            self._explicit_max_output_tokens
+            if self._explicit_max_output_tokens is not None
+            else get_llm_max_output_tokens()
+        )
+
+    @property
+    def daily_spend_limit_usd(self) -> float:
+        return (
+            self._explicit_daily_spend_limit
+            if self._explicit_daily_spend_limit is not None
+            else get_llm_daily_spend_limit_usd()
+        )
+
+    @property
+    def openai_fallback_enabled(self) -> bool:
+        if self._explicit_fallback is not None:
+            return bool(self._explicit_fallback)
+        return is_openai_fallback_enabled()
+
+    def get_provider(self, name: Optional[str] = None) -> BaseLLMProvider:
+        key = (name or self.active_provider_name).strip().lower()
+        if key not in self._providers:
+            raise LLMConfigurationError(f"Unsupported LLM provider '{key}'.")
+        return self._providers[key]
 
     def is_configured(self) -> bool:
-        """Return True if an injected mock client or valid GROQ_API_KEY is available."""
-        if self._injected_client is not None:
+        """Return True if the active provider (or an explicitly enabled fallback) is configured."""
+        primary = self.get_provider()
+        if primary.is_configured():
             return True
-        return bool(self._api_key_provider())
+        if (
+            primary.provider_name == "groq"
+            and self.openai_fallback_enabled
+            and "openai" in self._providers
+            and self._providers["openai"].is_configured()
+        ):
+            return True
+        return False
 
-    def _build_client(self, temperature: float) -> Any:
-        if self._injected_client is not None:
-            return self._injected_client
-
-        api_key = self._api_key_provider()
-        if not api_key:
-            raise LLMConfigurationError(
-                "Groq API key is not configured. Add GROQ_API_KEY to your local .env file "
-                "and restart the app to run AI Curriculum Analysis."
-            )
-
-        return ChatGroq(
-            api_key=api_key,
-            model=self.model,
-            temperature=temperature,
-            timeout=self.timeout_seconds,
-            max_retries=0,
-            model_kwargs={"response_format": {"type": "json_object"}},
-        )
+    def get_provider_status(self) -> Dict[str, Any]:
+        """Return safe configuration summary for Developer Tools (never includes API keys)."""
+        groq_p = self._providers.get("groq")
+        openai_p = self._providers.get("openai")
+        today_spend = self.db.get_daily_spend_usd() if self.db is not None else 0.0
+        return {
+            "active_provider": self.active_provider_name,
+            "active_model": self.model,
+            "groq_configured": groq_p.is_configured() if groq_p else False,
+            "groq_model": groq_p.get_model() if groq_p else "",
+            "openai_configured": openai_p.is_configured() if openai_p else False,
+            "openai_model": openai_p.get_model() if openai_p else "",
+            "openai_fallback_enabled": self.openai_fallback_enabled,
+            "max_output_tokens": self.max_output_tokens,
+            "daily_spend_limit_usd": self.daily_spend_limit_usd,
+            "today_spend_usd": today_spend,
+        }
 
     @staticmethod
     def _compute_cache_key(
-        model: str,
         temperature: float,
         system_prompt: str,
         user_prompt: str,
         schema_name: str,
     ) -> str:
+        """Provider-agnostic cache key so identical validated results are reused cleanly."""
         payload = json.dumps(
             {
-                "model": model,
                 "temperature": round(temperature, 3),
                 "system_prompt": system_prompt,
                 "user_prompt": user_prompt,
@@ -222,6 +256,92 @@ class GroqLLMService:
         )
         return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
+    def _enforce_daily_spend_limit(self) -> None:
+        """Block new live API calls when today's estimated spend meets or exceeds the daily cap."""
+        limit = self.daily_spend_limit_usd
+        if limit <= 0.0 or self.db is None:
+            return
+        today_spend = self.db.get_daily_spend_usd()
+        if today_spend >= limit:
+            raise LLMSpendLimitExceededError(
+                f"Daily AI spending limit reached (${today_spend:.4f} / ${limit:.2f} USD). "
+                "Cached results remain available, or adjust LLM_DAILY_SPEND_LIMIT_USD in .env."
+            )
+
+    def _invoke_provider_with_backoff(
+        self,
+        provider: BaseLLMProvider,
+        system_prompt: str,
+        user_prompt: str,
+        temperature: float,
+        max_tokens: int,
+    ) -> RawLLMOutput:
+        if not provider.is_configured():
+            env_hint = (
+                "OPENAI_API_KEY" if provider.provider_name == "openai" else "GROQ_API_KEY"
+            )
+            raise LLMConfigurationError(
+                f"{provider.provider_name.title()} API key is not configured. "
+                f"Add {env_hint} to your local .env file and retry."
+            )
+
+        api_key = provider.get_api_key_for_redaction()
+        last_error: Optional[Exception] = None
+
+        for attempt in range(self.max_retries + 1):
+            try:
+                return provider.invoke_json(
+                    system_prompt=system_prompt,
+                    user_prompt=user_prompt,
+                    temperature=temperature,
+                    max_output_tokens=max_tokens,
+                    timeout_seconds=self.timeout_seconds,
+                )
+            except Exception as exc:
+                kind = _classify_exception(exc)
+                last_error = exc
+
+                if kind == "auth":
+                    raise LLMAuthenticationError(
+                        f"{provider.provider_name.title()} authentication failed. "
+                        "Please verify your API key in .env."
+                    ) from None
+
+                if kind == "model_not_found":
+                    env_var = (
+                        "OPENAI_MODEL" if provider.provider_name == "openai" else "GROQ_MODEL"
+                    )
+                    raise LLMModelNotFoundError(
+                        f"{provider.provider_name.title()} model '{provider.get_model()}' is not available. "
+                        f"Update {env_var} in .env and retry."
+                    ) from None
+
+                is_retryable = kind in ("rate_limit", "timeout", "transient")
+                if is_retryable and attempt < self.max_retries:
+                    backoff = min(16.0, (2.0 ** attempt) + random.uniform(0.1, 0.5))
+                    self._sleep(backoff)
+                    continue
+
+                if kind == "rate_limit":
+                    raise LLMRateLimitError(
+                        f"{provider.provider_name.title()} API rate limit or quota reached. "
+                        "Please wait a moment and click Retry."
+                    ) from None
+                if kind == "timeout":
+                    raise LLMServiceError(
+                        f"The {provider.provider_name.title()} AI request timed out after "
+                        f"{self.timeout_seconds} seconds. Please click Retry."
+                    ) from None
+
+                safe_msg = _sanitize_error_text(str(exc), api_key)
+                raise LLMServiceError(
+                    f"AI service temporarily unavailable ({safe_msg[:180]}). Please try again."
+                ) from None
+
+        raise LLMServiceError(
+            f"AI request failed after retries ({_sanitize_error_text(str(last_error), api_key)[:150]})."
+        )
+
     def generate_structured_json(
         self,
         system_prompt: str,
@@ -229,19 +349,24 @@ class GroqLLMService:
         response_model: Type[T],
         operation: str = "curriculum_analysis",
         temperature: Optional[float] = None,
+        max_output_tokens: Optional[int] = None,
         use_cache: bool = True,
     ) -> LLMCallResult:
-        """Invoke Groq for structured JSON, validate with Pydantic, and cache successful results."""
+        """Invoke active LLM provider (with optional Groq->OpenAI fallback), validate via Pydantic, cache, and log cost."""
         eff_temp = self.temperature if temperature is None else float(temperature)
+        eff_max_tokens = (
+            int(max_output_tokens)
+            if max_output_tokens is not None
+            else self.max_output_tokens
+        )
         cache_key = self._compute_cache_key(
-            model=self.model,
             temperature=eff_temp,
             system_prompt=system_prompt,
             user_prompt=user_prompt,
             schema_name=response_model.__name__,
         )
 
-        # 1. Check persistent SQLite response cache first
+        # 1. Persistent cache hit (0 API calls, 0 spend — works even if daily limit is reached!)
         if use_cache and self.db is not None:
             cached = self.db.get_cached_llm_response(cache_key)
             if cached is not None:
@@ -255,81 +380,60 @@ class GroqLLMService:
                         completion_tokens=0,
                         total_tokens=0,
                         cached=True,
+                        provider=cached.get("provider", "groq"),
+                        estimated_cost_usd=0.0,
+                        fallback_used=False,
                     )
                     return LLMCallResult(
                         data=validated,
                         raw_json=cached["response_json"],
                         model=cached["model"],
+                        provider=cached.get("provider", "groq"),
                         cached=True,
+                        fallback_used=False,
+                        estimated_cost_usd=0.0,
                     )
                 except Exception:
-                    # Corrupted cache entry: ignore and regenerate
                     pass
 
-        # 2. Invoke Groq with bounded exponential backoff on retryable errors
-        api_key = "" if self._injected_client is not None else self._api_key_provider()
-        client = self._build_client(temperature=eff_temp)
-        messages = [
-            SystemMessage(content=system_prompt),
-            HumanMessage(content=user_prompt),
-        ]
+        # 2. Enforce daily spending cap BEFORE making any live provider request
+        self._enforce_daily_spend_limit()
 
-        last_error: Optional[Exception] = None
-        response: Any = None
+        primary = self.get_provider()
+        fallback_used = False
 
-        for attempt in range(self.max_retries + 1):
-            try:
-                response = client.invoke(messages)
-                break
-            except Exception as exc:
-                kind = _classify_exception(exc)
-                last_error = exc
-
-                if kind == "auth":
-                    raise LLMAuthenticationError(
-                        "Groq authentication failed. Please verify your GROQ_API_KEY in .env."
-                    ) from None
-
-                if kind == "model_not_found":
-                    raise LLMModelNotFoundError(
-                        f"Groq model '{self.model}' is not available on your account. "
-                        "Update GROQ_MODEL in .env (for example: openai/gpt-oss-120b or openai/gpt-oss-20b) and retry."
-                    ) from None
-
-                is_retryable = kind in ("rate_limit", "timeout", "transient")
-                if is_retryable and attempt < self.max_retries:
-                    backoff = min(16.0, (2.0 ** attempt) + random.uniform(0.1, 0.5))
-                    self._sleep(backoff)
-                    continue
-
-                if kind == "rate_limit":
-                    raise LLMRateLimitError(
-                        "Groq API rate limit or quota reached. Please wait a moment and click Retry."
-                    ) from None
-                if kind == "timeout":
-                    raise LLMServiceError(
-                        f"The AI request timed out after {self.timeout_seconds} seconds. "
-                        "Please click Retry to resume from saved progress."
-                    ) from None
-
-                safe_msg = _sanitize_error_text(str(exc), api_key)
-                raise LLMServiceError(
-                    f"AI service temporarily unavailable ({safe_msg[:180]}). Please try again."
-                ) from None
-
-        if response is None:
-            raise LLMServiceError(
-                f"AI request failed after retries ({_sanitize_error_text(str(last_error), api_key)[:150]})."
-            )
-
-        raw_content = (
-            response.content if hasattr(response, "content") else str(response)
-        )
-        usage = _extract_token_usage(response)
-
-        # 3. Parse JSON and validate strictly via Pydantic
         try:
-            json_str = _extract_json_payload(str(raw_content))
+            raw_output = self._invoke_provider_with_backoff(
+                provider=primary,
+                system_prompt=system_prompt,
+                user_prompt=user_prompt,
+                temperature=eff_temp,
+                max_tokens=eff_max_tokens,
+            )
+        except LLMRateLimitError:
+            # Explicit Groq -> OpenAI fallback ONLY when enabled and OpenAI is configured
+            openai_provider = self._providers.get("openai")
+            if (
+                primary.provider_name == "groq"
+                and self.openai_fallback_enabled
+                and openai_provider is not None
+                and openai_provider.is_configured()
+            ):
+                self._enforce_daily_spend_limit()
+                raw_output = self._invoke_provider_with_backoff(
+                    provider=openai_provider,
+                    system_prompt=system_prompt,
+                    user_prompt=user_prompt,
+                    temperature=eff_temp,
+                    max_tokens=eff_max_tokens,
+                )
+                fallback_used = True
+            else:
+                raise
+
+        # 3. Parse JSON & validate strictly with Pydantic
+        try:
+            json_str = _extract_json_payload(raw_output.content)
             parsed_obj = json.loads(json_str)
         except (json.JSONDecodeError, LLMInvalidResponseError) as exc:
             raise LLMInvalidResponseError(
@@ -341,49 +445,120 @@ class GroqLLMService:
             validated_model = response_model.model_validate(parsed_obj)
         except PydanticValidationError as exc:
             raise LLMInvalidResponseError(
-                "The AI curriculum output did not match the required structure. Please click Retry."
+                "The AI output did not match the required structured schema. Please click Retry."
             ) from exc
 
         canonical_json = validated_model.model_dump_json()
+        estimated_cost = estimate_llm_cost_usd(
+            provider=raw_output.provider,
+            model=raw_output.model,
+            prompt_tokens=raw_output.prompt_tokens,
+            completion_tokens=raw_output.completion_tokens,
+        )
 
-        # 4. Persist successful validated response to cache and usage log
+        # 4. Persist validated response to cache and log usage + cost
         if self.db is not None:
             if use_cache:
                 self.db.save_cached_llm_response(
                     cache_key=cache_key,
-                    model=self.model,
+                    model=raw_output.model,
                     response_json=canonical_json,
-                    prompt_tokens=usage["prompt_tokens"],
-                    completion_tokens=usage["completion_tokens"],
-                    total_tokens=usage["total_tokens"],
+                    prompt_tokens=raw_output.prompt_tokens,
+                    completion_tokens=raw_output.completion_tokens,
+                    total_tokens=raw_output.total_tokens,
+                    provider=raw_output.provider,
                 )
             self.db.log_llm_usage(
-                model=self.model,
+                model=raw_output.model,
                 operation=operation,
-                prompt_tokens=usage["prompt_tokens"],
-                completion_tokens=usage["completion_tokens"],
-                total_tokens=usage["total_tokens"],
+                prompt_tokens=raw_output.prompt_tokens,
+                completion_tokens=raw_output.completion_tokens,
+                total_tokens=raw_output.total_tokens,
                 cached=False,
+                provider=raw_output.provider,
+                estimated_cost_usd=estimated_cost,
+                fallback_used=fallback_used,
             )
 
         return LLMCallResult(
             data=validated_model,
             raw_json=canonical_json,
-            model=self.model,
+            model=raw_output.model,
+            provider=raw_output.provider,
             cached=False,
-            prompt_tokens=usage["prompt_tokens"],
-            completion_tokens=usage["completion_tokens"],
-            total_tokens=usage["total_tokens"],
+            fallback_used=fallback_used,
+            prompt_tokens=raw_output.prompt_tokens,
+            completion_tokens=raw_output.completion_tokens,
+            total_tokens=raw_output.total_tokens,
+            estimated_cost_usd=estimated_cost,
         )
 
     def get_usage_summary(self) -> Dict[str, Any]:
-        """Return cumulative LLM usage and cache hit statistics."""
+        """Return aggregate LLM usage, cache hits, and estimated USD cost."""
         if self.db is None:
             return {
                 "total_calls": 0,
                 "cache_hits": 0,
+                "fallback_calls": 0,
                 "prompt_tokens": 0,
                 "completion_tokens": 0,
                 "total_tokens": 0,
+                "estimated_cost_usd": 0.0,
+                "today_spend_usd": 0.0,
             }
         return self.db.get_llm_usage_summary()
+
+    def get_usage_by_provider(self) -> Dict[str, Dict[str, Any]]:
+        """Return per-provider usage and estimated cost breakdown."""
+        if self.db is None:
+            return {}
+        return self.db.get_llm_usage_by_provider()
+
+
+class GroqLLMService(LLMService):
+    """Backwards-compatible Groq-focused wrapper inheriting the full multi-provider LLMService."""
+
+    def __init__(
+        self,
+        db_manager: Optional[DatabaseManager] = None,
+        model: Optional[str] = None,
+        temperature: float = GROQ_TEMPERATURE,
+        timeout_seconds: int = GROQ_TIMEOUT_SECONDS,
+        max_retries: int = GROQ_MAX_RETRIES,
+        api_key_provider: Optional[Callable[[], str]] = None,
+        chat_client: Optional[Any] = None,
+        sleep_fn: Callable[[float], None] = time.sleep,
+        openai_client: Optional[Any] = None,
+        openai_model: Optional[str] = None,
+        openai_api_key_provider: Optional[Callable[[], str]] = None,
+        provider_name: Optional[str] = None,
+        enable_openai_fallback: Optional[bool] = None,
+        daily_spend_limit_usd: Optional[float] = None,
+        max_output_tokens: Optional[int] = None,
+    ) -> None:
+        groq_prov = GroqProvider(
+            model=model,
+            api_key_provider=api_key_provider,
+            chat_client=chat_client,
+        )
+        openai_prov = OpenAIProvider(
+            model=openai_model,
+            api_key_provider=openai_api_key_provider,
+            chat_client=openai_client,
+        )
+        # Preserve legacy tests that instantiate GroqLLMService(chat_client=...) expecting Groq primary
+        effective_provider = provider_name or (
+            "groq" if (chat_client is not None or api_key_provider is not None) else None
+        )
+        super().__init__(
+            db_manager=db_manager,
+            provider_name=effective_provider,
+            providers={"groq": groq_prov, "openai": openai_prov},
+            temperature=temperature,
+            timeout_seconds=timeout_seconds,
+            max_retries=max_retries,
+            max_output_tokens=max_output_tokens,
+            daily_spend_limit_usd=daily_spend_limit_usd,
+            enable_openai_fallback=enable_openai_fallback,
+            sleep_fn=sleep_fn,
+        )

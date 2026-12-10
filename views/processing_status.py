@@ -14,7 +14,7 @@ from config import (
     INDEX_STATUS_INDEXED,
     INDEX_STATUS_NOT_INDEXED,
     INDEX_STATUS_PENDING_OCR,
-    is_groq_configured,
+    is_any_llm_configured,
 )
 from services.curriculum_service import CurriculumConsentError, CurriculumService
 from services.document_service import DocumentService
@@ -276,10 +276,10 @@ def render_processing_status(
                 unsafe_allow_html=True,
             )
 
-    groq_ready = is_groq_configured() or curriculum_service.llm.is_configured()
-    if not groq_ready:
+    llm_ready = is_any_llm_configured() or curriculum_service.llm.is_configured()
+    if not llm_ready:
         st.warning(
-            "⚙️ **Groq API Key Required:** Add `GROQ_API_KEY` to your `.env` file and restart Streamlit "
+            "⚙️ **AI Provider Key Required:** Add `GROQ_API_KEY` or `OPENAI_API_KEY` to your `.env` file "
             "before clicking **Generate Curriculum**. Local indexing and retrieval work without an API key."
         )
 
@@ -300,7 +300,7 @@ def render_processing_status(
         trigger_analysis = st.button(
             btn_label,
             type="primary",
-            disabled=not (consent_ok and groq_ready),
+            disabled=not (consent_ok and llm_ready),
             use_container_width=True,
             key=f"proc_generate_curr_{sid}",
         )

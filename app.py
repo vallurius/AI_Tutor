@@ -19,7 +19,7 @@ from services.document_service import DocumentService
 from services.embedding_service import EmbeddingService
 from services.graph_service import GraphService
 from services.indexing_service import IndexingService
-from services.llm_service import GroqLLMService
+from services.llm_service import LLMService
 from services.mastery_service import MasteryService
 from services.math_evaluator import MathEvaluator
 from services.mistake_analysis_service import MistakeAnalysisService
@@ -92,9 +92,8 @@ def _init_services(
         embedding_service=embedding_service,
         vector_store=vector_store,
     )
-    llm_service = GroqLLMService(
+    llm_service = LLMService(
         db_manager=db_manager,
-        model=None,
         temperature=config.GROQ_TEMPERATURE,
         timeout_seconds=config.GROQ_TIMEOUT_SECONDS,
         max_retries=config.GROQ_MAX_RETRIES,
@@ -310,7 +309,7 @@ def main() -> None:
     retrieval_service: RetrievalService = services["retrieval"]
     curriculum_service: CurriculumService = services["curriculum"]
     vector_store: VectorStoreService = services["vector_store"]
-    llm_service: GroqLLMService = services["llm"]
+    llm_service: LLMService = services["llm"]
     graph_service: GraphService = services["graph"]
     assessment_service: AssessmentService = services["assessment"]
 

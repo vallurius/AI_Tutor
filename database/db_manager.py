@@ -125,8 +125,11 @@ class DatabaseManager:
                 """
             )
 
-            # Non-destructive migrations for Phase 2 columns on existing Phase 1 tables
+            # Non-destructive migrations for Phase 2/3/Multi-Provider columns
             self._run_migrations(conn)
+
+            # Ensure multi-provider columns exist on llm_cache & llm_usage_log after table creation
+            self._run_llm_usage_migrations(conn)
 
             # Phase 2 normalized curriculum, checkpoint, and LLM cache tables
             conn.executescript(
@@ -237,6 +240,7 @@ class DatabaseManager:
 
                 CREATE TABLE IF NOT EXISTS llm_cache (
                     cache_key TEXT PRIMARY KEY,
+                    provider TEXT NOT NULL DEFAULT 'groq',
                     model TEXT NOT NULL,
                     response_json TEXT NOT NULL,
                     prompt_tokens INTEGER NOT NULL DEFAULT 0,
@@ -247,11 +251,14 @@ class DatabaseManager:
 
                 CREATE TABLE IF NOT EXISTS llm_usage_log (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    provider TEXT NOT NULL DEFAULT 'groq',
                     model TEXT NOT NULL,
                     operation TEXT NOT NULL,
                     prompt_tokens INTEGER NOT NULL DEFAULT 0,
                     completion_tokens INTEGER NOT NULL DEFAULT 0,
                     total_tokens INTEGER NOT NULL DEFAULT 0,
+                    estimated_cost_usd REAL NOT NULL DEFAULT 0.0,
+                    fallback_used INTEGER NOT NULL DEFAULT 0,
                     cached INTEGER NOT NULL DEFAULT 0,
                     created_at TEXT NOT NULL
                 );
@@ -494,6 +501,26 @@ class DatabaseManager:
             WHERE LOWER(material_type) = 'answer key' AND is_answer_key = 0
             """
         )
+
+    def _run_llm_usage_migrations(self, conn: sqlite3.Connection) -> None:
+        """Apply non-destructive multi-provider columns on existing llm_cache and llm_usage_log tables."""
+        cache_cols = self._get_table_columns(conn, "llm_cache")
+        if cache_cols and "provider" not in cache_cols:
+            conn.execute(
+                "ALTER TABLE llm_cache ADD COLUMN provider TEXT NOT NULL DEFAULT 'groq'"
+            )
+
+        usage_cols = self._get_table_columns(conn, "llm_usage_log")
+        if usage_cols:
+            for col_name, col_def in (
+                ("provider", "TEXT NOT NULL DEFAULT 'groq'"),
+                ("estimated_cost_usd", "REAL NOT NULL DEFAULT 0.0"),
+                ("fallback_used", "INTEGER NOT NULL DEFAULT 0"),
+            ):
+                if col_name not in usage_cols:
+                    conn.execute(
+                        f"ALTER TABLE llm_usage_log ADD COLUMN {col_name} {col_def}"
+                    )
 
     @staticmethod
     def _row_to_student(row: sqlite3.Row) -> Dict[str, Any]:
@@ -1587,6 +1614,7 @@ class DatabaseManager:
             return None
         return {
             "cache_key": str(row["cache_key"]),
+            "provider": str(row["provider"] or "groq"),
             "model": str(row["model"]),
             "response_json": str(row["response_json"]),
             "prompt_tokens": int(row["prompt_tokens"]),
@@ -1603,6 +1631,7 @@ class DatabaseManager:
         prompt_tokens: int = 0,
         completion_tokens: int = 0,
         total_tokens: int = 0,
+        provider: str = "groq",
     ) -> None:
         """Cache a validated LLM JSON response."""
         now = _utc_now_iso()
@@ -1610,12 +1639,13 @@ class DatabaseManager:
             conn.execute(
                 """
                 INSERT OR REPLACE INTO llm_cache (
-                    cache_key, model, response_json,
+                    cache_key, provider, model, response_json,
                     prompt_tokens, completion_tokens, total_tokens, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     cache_key,
+                    provider,
                     model,
                     response_json,
                     int(prompt_tokens),
@@ -1633,48 +1663,122 @@ class DatabaseManager:
         completion_tokens: int = 0,
         total_tokens: int = 0,
         cached: bool = False,
+        provider: str = "groq",
+        estimated_cost_usd: float = 0.0,
+        fallback_used: bool = False,
     ) -> None:
-        """Record LLM request and token usage metrics."""
+        """Record LLM request, provider, token usage, fallback flag, and estimated cost."""
         with self.get_connection() as conn:
             conn.execute(
                 """
                 INSERT INTO llm_usage_log (
-                    model, operation, prompt_tokens, completion_tokens,
-                    total_tokens, cached, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                    provider, model, operation, prompt_tokens, completion_tokens,
+                    total_tokens, estimated_cost_usd, fallback_used, cached, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
+                    provider,
                     model,
                     operation,
                     int(prompt_tokens),
                     int(completion_tokens),
                     int(total_tokens),
+                    float(estimated_cost_usd),
+                    1 if fallback_used else 0,
                     1 if cached else 0,
                     _utc_now_iso(),
                 ),
             )
 
+    def get_daily_spend_usd(self, provider: Optional[str] = None) -> float:
+        """Return total estimated USD spend for today (UTC) across live non-cached calls."""
+        today_prefix = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        with self.get_connection() as conn:
+            if provider:
+                row = conn.execute(
+                    """
+                    SELECT COALESCE(SUM(estimated_cost_usd), 0.0) AS spend
+                    FROM llm_usage_log
+                    WHERE cached = 0 AND provider = ? AND created_at LIKE ?
+                    """,
+                    (provider, f"{today_prefix}%"),
+                ).fetchone()
+            else:
+                row = conn.execute(
+                    """
+                    SELECT COALESCE(SUM(estimated_cost_usd), 0.0) AS spend
+                    FROM llm_usage_log
+                    WHERE cached = 0 AND created_at LIKE ?
+                    """,
+                    (f"{today_prefix}%",),
+                ).fetchone()
+        return round(float(row["spend"] or 0.0), 6)
+
     def get_llm_usage_summary(self) -> Dict[str, Any]:
-        """Return aggregate LLM API usage and cache hit metrics."""
+        """Return aggregate LLM API usage, cache hits, and estimated cost metrics."""
         with self.get_connection() as conn:
             row = conn.execute(
                 """
                 SELECT
                     COUNT(*) AS total_calls,
                     SUM(CASE WHEN cached = 1 THEN 1 ELSE 0 END) AS cache_hits,
+                    SUM(CASE WHEN fallback_used = 1 THEN 1 ELSE 0 END) AS fallback_calls,
                     COALESCE(SUM(prompt_tokens), 0) AS prompt_tokens,
                     COALESCE(SUM(completion_tokens), 0) AS completion_tokens,
-                    COALESCE(SUM(total_tokens), 0) AS total_tokens
+                    COALESCE(SUM(total_tokens), 0) AS total_tokens,
+                    COALESCE(SUM(estimated_cost_usd), 0.0) AS estimated_cost_usd
                 FROM llm_usage_log
                 """
             ).fetchone()
         return {
             "total_calls": int(row["total_calls"] or 0),
             "cache_hits": int(row["cache_hits"] or 0),
+            "fallback_calls": int(row["fallback_calls"] or 0),
             "prompt_tokens": int(row["prompt_tokens"] or 0),
             "completion_tokens": int(row["completion_tokens"] or 0),
             "total_tokens": int(row["total_tokens"] or 0),
+            "estimated_cost_usd": round(float(row["estimated_cost_usd"] or 0.0), 6),
+            "today_spend_usd": self.get_daily_spend_usd(),
         }
+
+    def get_llm_usage_by_provider(self) -> Dict[str, Dict[str, Any]]:
+        """Return per-provider breakdown of calls, tokens, fallbacks, and estimated costs."""
+        today_prefix = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        with self.get_connection() as conn:
+            rows = conn.execute(
+                """
+                SELECT
+                    provider,
+                    COUNT(*) AS total_calls,
+                    SUM(CASE WHEN cached = 1 THEN 1 ELSE 0 END) AS cache_hits,
+                    SUM(CASE WHEN fallback_used = 1 THEN 1 ELSE 0 END) AS fallback_calls,
+                    COALESCE(SUM(prompt_tokens), 0) AS prompt_tokens,
+                    COALESCE(SUM(completion_tokens), 0) AS completion_tokens,
+                    COALESCE(SUM(total_tokens), 0) AS total_tokens,
+                    COALESCE(SUM(estimated_cost_usd), 0.0) AS estimated_cost_usd,
+                    COALESCE(SUM(CASE WHEN cached = 0 AND created_at LIKE ? THEN estimated_cost_usd ELSE 0.0 END), 0.0) AS today_spend_usd
+                FROM llm_usage_log
+                GROUP BY provider
+                ORDER BY provider ASC
+                """,
+                (f"{today_prefix}%",),
+            ).fetchall()
+
+        breakdown: Dict[str, Dict[str, Any]] = {}
+        for r in rows:
+            prov = str(r["provider"] or "groq")
+            breakdown[prov] = {
+                "provider": prov,
+                "total_calls": int(r["total_calls"] or 0),
+                "cache_hits": int(r["cache_hits"] or 0),
+                "fallback_calls": int(r["fallback_calls"] or 0),
+                "prompt_tokens": int(r["prompt_tokens"] or 0),
+                "completion_tokens": int(r["completion_tokens"] or 0),
+                "total_tokens": int(r["total_tokens"] or 0),
+                "estimated_cost_usd": round(float(r["estimated_cost_usd"] or 0.0), 6),
+                "today_spend_usd": round(float(r["today_spend_usd"] or 0.0), 6),
+            }
+        return breakdown
 
     # ------------------------------------------------------------------
     # Phase 3: Question Bank, Assessments, Answers, Mastery & Mistakes

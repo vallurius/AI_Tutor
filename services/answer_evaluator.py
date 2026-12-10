@@ -147,16 +147,18 @@ class AnswerEvaluator:
                 feedback="Correct! Your mathematical answer is equivalent to the solution.",
             )
 
-        # Fallback exact text match if answer was non-algebraic (e.g., interval text)
-        all_targets = [question.correct_answer] + list(question.accepted_alternative_answers)
-        if any(_normalize_text(student_answer) == _normalize_text(t) for t in all_targets):
-            return AnswerEvaluationResult(
-                is_correct=True,
-                partial_credit=1.0,
-                evaluation_method="deterministic_exact",
-                evaluation_confidence=1.0,
-                feedback="Correct!",
-            )
+        # Fallback exact text match ONLY when SymPy could not parse (e.g., non-algebraic interval text)
+        if not res.parse_succeeded:
+            all_targets = [question.correct_answer] + list(question.accepted_alternative_answers)
+            s_compact = re.sub(r"\s+", " ", student_answer.strip().lower())
+            if any(s_compact == re.sub(r"\s+", " ", t.strip().lower()) for t in all_targets):
+                return AnswerEvaluationResult(
+                    is_correct=True,
+                    partial_credit=1.0,
+                    evaluation_method="deterministic_exact",
+                    evaluation_confidence=1.0,
+                    feedback="Correct!",
+                )
 
         hint_msg = ""
         if res.detected_error_hint == "inequality_sign_not_reversed":
