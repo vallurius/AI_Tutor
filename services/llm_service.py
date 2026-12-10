@@ -148,6 +148,8 @@ def _classify_exception(exc: Exception) -> str:
         return "model_not_found"
     if "json_validate_failed" in msg or "failed to generate json" in msg:
         return "json_mode_failed"
+    if "length limit was reached" in msg or "lengthfinishreasonerror" in name or "max_tokens" in msg:
+        return "length_limit"
     if status_code == 429 or "ratelimit" in name or "rate limit" in msg or "quota" in msg or "429" in msg:
         return "rate_limit"
     if "timeout" in name or "timed out" in msg or "timeout" in msg:
@@ -322,7 +324,9 @@ class LLMService:
         last_error: Optional[Exception] = None
         use_json_mode = True
         effective_user_prompt = user_prompt
+        effective_max_tokens = int(max_tokens)
         json_fallback_tried = False
+        length_fallback_tried = False
         effective_max_retries = (
             max(0, int(retries_override))
             if retries_override is not None
@@ -336,7 +340,7 @@ class LLMService:
                     system_prompt=system_prompt,
                     user_prompt=effective_user_prompt,
                     temperature=temperature,
-                    max_output_tokens=max_tokens,
+                    max_output_tokens=effective_max_tokens,
                     timeout_seconds=self.timeout_seconds,
                     use_json_mode=use_json_mode,
                 )
@@ -358,6 +362,18 @@ class LLMService:
                         f"{provider.provider_name.title()} model '{provider.get_model()}' is not available. "
                         f"Update {env_var} in .env and retry."
                     ) from None
+
+                # OpenAI reasoning models (e.g. gpt-5.4-mini) can hit LengthFinishReasonError when
+                # reasoning + JSON exceeds max_completion_tokens. Retry once with higher headroom & brevity hint.
+                if kind == "length_limit" and not length_fallback_tried:
+                    length_fallback_tried = True
+                    effective_max_tokens = min(8192, max(effective_max_tokens * 2, 4096))
+                    effective_user_prompt = (
+                        effective_user_prompt
+                        + "\n\nBREVITY REMINDER: Keep explanations to 1-2 short sentences and steps concise "
+                        "so the complete JSON finishes well within the output token limit."
+                    )
+                    continue
 
                 # Groq strict JSON mode can fail on LaTeX backslashes or long outputs (HTTP 400 json_validate_failed).
                 # Retry once without strict response_format so our resilient JSON parser + Pydantic can validate it.

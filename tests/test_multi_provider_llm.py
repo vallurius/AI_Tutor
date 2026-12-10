@@ -320,3 +320,42 @@ def test_retry_after_hint_parsed_and_rate_limit_message_explains_fallback_state(
     assert slept == [4.5]
     assert "Active provider: groq" in str(exc_info.value)
     assert "OpenAI fallback is disabled" in str(exc_info.value)
+
+
+def test_openai_length_limit_retries_with_higher_output_token_headroom(
+    temp_env: Dict[str, Any],
+) -> None:
+    """When GPT-5 reasoning hits length limit, retry once with doubled max_output_tokens."""
+    class LengthFinishReasonError(Exception):
+        pass
+
+    openai_spy = _SpyProvider(
+        "openai",
+        "gpt-5.4-mini",
+        [
+            LengthFinishReasonError(
+                "Could not parse response content as the length limit was reached - CompletionUsage(completion_tokens=2048)"
+            ),
+            RawLLMOutput(
+                content=json.dumps({"topic": "Polynomials", "score_ready": True}),
+                provider="openai",
+                model="gpt-5.4-mini",
+                prompt_tokens=1500,
+                completion_tokens=900,
+                total_tokens=2400,
+            ),
+        ],
+    )
+    svc = LLMService(
+        db_manager=temp_env["db"],
+        provider_name="openai",
+        providers={"openai": openai_spy},
+        max_output_tokens=2048,
+        max_retries=0,
+        daily_spend_limit_usd=5.0,
+    )
+    res = svc.generate_structured_json("sys", "batch prompt", _SampleSchema, use_cache=False)
+    assert res.data.topic == "Polynomials"
+    assert len(openai_spy.calls) == 2
+    assert openai_spy.calls[0]["max_output_tokens"] == 2048
+    assert openai_spy.calls[1]["max_output_tokens"] == 4096

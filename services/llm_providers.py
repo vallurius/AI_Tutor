@@ -15,6 +15,7 @@ from config import (
     get_groq_model,
     get_openai_api_key,
     get_openai_model,
+    get_openai_reasoning_effort,
 )
 
 
@@ -204,6 +205,15 @@ class OpenAIProvider(BaseLLMProvider):
                 "timeout": int(timeout_seconds),
                 "max_retries": 0,
             }
+            # GPT-5 / o-series reasoning models count invisible reasoning tokens inside max_completion_tokens.
+            # Defaulting reasoning_effort='low' prevents exhausting the output budget before JSON closes.
+            lower_model = active_model.lower()
+            is_reasoning_model = (
+                (lower_model.startswith("gpt-5") and "chat" not in lower_model)
+                or lower_model.startswith(("o1", "o3", "o4"))
+            )
+            if is_reasoning_model:
+                kwargs["reasoning_effort"] = get_openai_reasoning_effort()
             if use_json_mode:
                 kwargs["model_kwargs"] = {"response_format": {"type": "json_object"}}
             client = ChatOpenAI(**kwargs)

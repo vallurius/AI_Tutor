@@ -59,7 +59,7 @@ GROQ_MAX_INPUT_CHARS_PER_BATCH: int = int(
     os.getenv("GROQ_MAX_INPUT_CHARS_PER_BATCH", "14000")
 )
 
-LLM_MAX_OUTPUT_TOKENS: int = max(256, int(os.getenv("LLM_MAX_OUTPUT_TOKENS", "2048")))
+LLM_MAX_OUTPUT_TOKENS: int = max(256, int(os.getenv("LLM_MAX_OUTPUT_TOKENS", "4096")))
 LLM_DAILY_SPEND_LIMIT_USD: float = max(
     0.0, float(os.getenv("LLM_DAILY_SPEND_LIMIT_USD", "0.50"))
 )
@@ -260,6 +260,14 @@ def get_openai_api_key() -> str:
 def get_openai_model() -> str:
     """Read OPENAI_MODEL fresh from environment (defaults to gpt-5.4-mini)."""
     return _get_config_value("OPENAI_MODEL", DEFAULT_OPENAI_MODEL) or DEFAULT_OPENAI_MODEL
+
+
+def get_openai_reasoning_effort() -> str:
+    """Read OPENAI_REASONING_EFFORT for GPT-5 / o-series reasoning models (defaults to 'low')."""
+    raw = _get_config_value("OPENAI_REASONING_EFFORT", "low").lower()
+    if raw in ("minimal", "low", "medium", "high"):
+        return raw
+    return "low"
 
 
 def is_openai_configured() -> bool:
