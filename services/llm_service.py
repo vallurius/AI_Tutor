@@ -16,10 +16,10 @@ from pydantic import BaseModel, ValidationError as PydanticValidationError
 
 from config import (
     GROQ_MAX_RETRIES,
-    GROQ_MODEL,
     GROQ_TEMPERATURE,
     GROQ_TIMEOUT_SECONDS,
     get_groq_api_key,
+    get_groq_model,
 )
 from database.db_manager import DatabaseManager
 from services.student_service import ServiceError
@@ -37,6 +37,10 @@ class LLMConfigurationError(LLMServiceError):
 
 class LLMAuthenticationError(LLMServiceError):
     """Raised when Groq rejects the configured API key."""
+
+
+class LLMModelNotFoundError(LLMServiceError):
+    """Raised when the configured Groq model does not exist or is unavailable."""
 
 
 class LLMRateLimitError(LLMServiceError):
@@ -132,6 +136,8 @@ def _classify_exception(exc: Exception) -> str:
 
     if status_code in (401, 403) or "authentication" in name or "invalid api key" in msg or "unauthorized" in msg:
         return "auth"
+    if status_code == 404 or "model_not_found" in msg or "does not exist" in msg:
+        return "model_not_found"
     if status_code == 429 or "ratelimit" in name or "rate limit" in msg or "quota" in msg or "429" in msg:
         return "rate_limit"
     if "timeout" in name or "timed out" in msg or "timeout" in msg:
@@ -156,13 +162,18 @@ class GroqLLMService:
         sleep_fn: Callable[[float], None] = time.sleep,
     ) -> None:
         self.db = db_manager
-        self.model = (model or GROQ_MODEL).strip()
+        self._explicit_model = (model or "").strip() or None
         self.temperature = float(temperature)
         self.timeout_seconds = int(timeout_seconds)
         self.max_retries = max(0, int(max_retries))
         self._api_key_provider = api_key_provider or get_groq_api_key
         self._injected_client = chat_client
         self._sleep = sleep_fn
+
+    @property
+    def model(self) -> str:
+        """Return explicit model override or latest GROQ_MODEL from .env."""
+        return self._explicit_model or get_groq_model()
 
     def is_configured(self) -> bool:
         """Return True if an injected mock client or valid GROQ_API_KEY is available."""
@@ -277,6 +288,12 @@ class GroqLLMService:
                 if kind == "auth":
                     raise LLMAuthenticationError(
                         "Groq authentication failed. Please verify your GROQ_API_KEY in .env."
+                    ) from None
+
+                if kind == "model_not_found":
+                    raise LLMModelNotFoundError(
+                        f"Groq model '{self.model}' is not available on your account. "
+                        "Update GROQ_MODEL in .env (for example: openai/gpt-oss-120b or openai/gpt-oss-20b) and retry."
                     ) from None
 
                 is_retryable = kind in ("rate_limit", "timeout", "transient")

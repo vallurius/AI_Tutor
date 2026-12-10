@@ -91,7 +91,7 @@ Required / configurable variables:
 | Variable | Default | Description |
 | --- | --- | --- |
 | `GROQ_API_KEY` | *(required for AI analysis)* | Groq API key loaded from `.env` (never shown in UI/logs) |
-| `GROQ_MODEL` | `llama-3.3-70b-versatile` | Configurable Groq LLM model |
+| `GROQ_MODEL` | `openai/gpt-oss-120b` | Configurable Groq LLM model (e.g., `openai/gpt-oss-120b`, `openai/gpt-oss-20b`, `qwen/qwen3.8-27b`) |
 | `GROQ_TEMPERATURE` | `0.1` | Low temperature for structured curriculum accuracy |
 | `GROQ_TIMEOUT_SECONDS` | `45` | Request timeout per Groq call |
 | `GROQ_MAX_RETRIES` | `3` | Bounded exponential backoff retries on transient/rate-limit errors |

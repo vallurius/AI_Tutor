@@ -399,15 +399,27 @@ def render_curriculum_dashboard(
     st.divider()
     b1, b2, b3 = st.columns([1, 1.1, 1.3])
     with b1:
-        if st.button("← Back to Indexing & Analysis", use_container_width=True, key="curr_back_proc"):
-            st.session_state["processing_preselect_subject"] = selected_subject
-            st.session_state["current_page"] = "processing"
-            st.rerun()
+        st.button(
+            "← Back to Indexing & Analysis",
+            use_container_width=True,
+            key="curr_back_proc",
+            on_click=lambda s=selected_subject: st.session_state.update(
+                {"processing_preselect_subject": s, "current_page": "processing"}
+            ),
+        )
     with b2:
-        if st.button("✏️ Review & Edit Curriculum", type="primary", use_container_width=True, key="curr_go_review"):
-            st.session_state["curriculum_selected_subject"] = selected_subject
-            st.session_state["current_page"] = "curriculum_review"
-            st.rerun()
+        st.button(
+            "✏️ Review & Edit Curriculum",
+            type="primary",
+            use_container_width=True,
+            key="curr_go_review",
+            on_click=lambda s=selected_subject: st.session_state.update(
+                {
+                    "curriculum_selected_subject": s,
+                    "current_page": "curriculum_review",
+                }
+            ),
+        )
     with b3:
         st.button(
             "🧭 Start Diagnostic Assessment (Coming Soon — Phase 3)",

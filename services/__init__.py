@@ -18,6 +18,7 @@ from services.llm_service import (
     LLMCallResult,
     LLMConfigurationError,
     LLMInvalidResponseError,
+    LLMModelNotFoundError,
     LLMRateLimitError,
     LLMServiceError,
 )
@@ -49,6 +50,7 @@ __all__ = [
     "LLMCallResult",
     "LLMConfigurationError",
     "LLMInvalidResponseError",
+    "LLMModelNotFoundError",
     "LLMRateLimitError",
     "LLMServiceError",
     "NotFoundError",

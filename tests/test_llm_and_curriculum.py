@@ -26,6 +26,7 @@ from services.llm_service import (
     LLMAuthenticationError,
     LLMConfigurationError,
     LLMInvalidResponseError,
+    LLMModelNotFoundError,
     LLMRateLimitError,
 )
 from tests.conftest import FakeAIMessage, MockChatGroq, make_image_bytes, make_text_pdf
@@ -200,6 +201,19 @@ def test_groq_llm_error_handling_retries_caching_and_key_redaction(
         llm_auth.generate_structured_json("sys", "auth prompt", CurriculumLLMResponse, use_cache=False)
     assert len(mock_auth.calls) == 1
 
+    # 6. Model not found (404) fails immediately with actionable guidance
+    class ModelNotFoundStub(Exception):
+        status_code = 404
+
+    mock_404 = MockChatGroq([ModelNotFoundStub("model_not_found: deprecated model")])
+    llm_404 = GroqLLMService(
+        db_manager=db, model="retired-model", max_retries=3, chat_client=mock_404
+    )
+    with pytest.raises(LLMModelNotFoundError) as exc_404:
+        llm_404.generate_structured_json("sys", "404 prompt", CurriculumLLMResponse, use_cache=False)
+    assert "GROQ_MODEL" in str(exc_404.value)
+    assert len(mock_404.calls) == 1
+
 
 def test_curriculum_consent_generation_grounding_caching_and_invalidation(
     temp_env: Dict[str, Any],
@@ -373,9 +387,9 @@ def test_multi_batch_checkpoint_resume_and_insufficient_ocr_materials(
     assert hist_res.curriculum_status == CURRICULUM_STATUS_INSUFFICIENT
     assert len(stack_hist["mock_client"].calls) == 0
 
-    # Science has 2 big pages forcing 2 batches; batch 2 fails first time, then resumes from checkpoint!
-    big_p1 = "Photosynthesis in chloroplasts produces glucose. " * 60
-    big_p2 = "Mitosis cell division phases: prophase, metaphase, anaphase, telophase. " * 60
+    # Science has 2 medium pages (~1,350 chars each) forcing 2 batches under max_chars_per_batch=2200
+    big_p1 = "Photosynthesis in chloroplasts produces glucose. " * 28
+    big_p2 = "Mitosis cell division phases: prophase, metaphase, anaphase, telophase. " * 19
     sci_doc = document_service.upload_document(
         student_id=student["id"],
         filename="biology_notes.pdf",

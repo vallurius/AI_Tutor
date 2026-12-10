@@ -80,7 +80,7 @@ def _init_services(
     )
     llm_service = GroqLLMService(
         db_manager=db_manager,
-        model=config.GROQ_MODEL,
+        model=None,
         temperature=config.GROQ_TEMPERATURE,
         timeout_seconds=config.GROQ_TIMEOUT_SECONDS,
         max_retries=config.GROQ_MAX_RETRIES,
@@ -187,14 +187,15 @@ def _render_sidebar(
             ]
             for page_key, label in nav_items:
                 btn_type = "primary" if current_page == page_key else "secondary"
-                if st.button(
+                st.button(
                     label,
                     type=btn_type,
                     use_container_width=True,
                     key=f"side_nav_{page_key}",
-                ):
-                    st.session_state["current_page"] = page_key
-                    st.rerun()
+                    on_click=lambda p=page_key: st.session_state.update(
+                        {"current_page": p}
+                    ),
+                )
 
         st.divider()
 

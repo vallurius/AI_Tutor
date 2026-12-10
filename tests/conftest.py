@@ -171,11 +171,11 @@ def temp_env(tmp_path: Path) -> Dict[str, Any]:
 
 
 def make_text_pdf(pages: List[str]) -> bytes:
-    """Create a valid multi-page PDF containing selectable text."""
+    """Create a valid multi-page PDF containing wrapped selectable text."""
     pdf = fitz.open()
     for content in pages:
         page = pdf.new_page()
-        page.insert_text((72, 72), content, fontsize=12)
+        page.insert_textbox(fitz.Rect(50, 50, 545, 760), content, fontsize=10)
     raw = pdf.tobytes()
     pdf.close()
     return raw

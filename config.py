@@ -40,7 +40,8 @@ MAX_UPLOAD_SIZE_BYTES: int = MAX_UPLOAD_SIZE_MB * 1024 * 1024
 # ------------------------------------------------------------------
 # Phase 2: Groq LLM, Local Embeddings, Chunking & Indexing Settings
 # ------------------------------------------------------------------
-GROQ_MODEL: str = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile").strip()
+DEFAULT_GROQ_MODEL: str = "openai/gpt-oss-120b"
+GROQ_MODEL: str = os.getenv("GROQ_MODEL", DEFAULT_GROQ_MODEL).strip() or DEFAULT_GROQ_MODEL
 GROQ_TEMPERATURE: float = float(os.getenv("GROQ_TEMPERATURE", "0.1"))
 GROQ_TIMEOUT_SECONDS: int = int(os.getenv("GROQ_TIMEOUT_SECONDS", "45"))
 GROQ_MAX_RETRIES: int = int(os.getenv("GROQ_MAX_RETRIES", "3"))
@@ -69,11 +70,18 @@ CHROMA_COLLECTION_NAME: str = "edumind_study_materials"
 
 def get_groq_api_key() -> str:
     """Read GROQ_API_KEY fresh from environment without exposing it in logs or UI."""
-    load_dotenv(dotenv_path=BASE_DIR / ".env", override=False)
+    load_dotenv(dotenv_path=BASE_DIR / ".env", override=True)
     key = os.getenv("GROQ_API_KEY", "").strip()
     if key.lower() in ("", "your_groq_api_key_here", "your-api-key", "changeme"):
         return ""
     return key
+
+
+def get_groq_model() -> str:
+    """Read GROQ_MODEL fresh from environment with a valid current default."""
+    load_dotenv(dotenv_path=BASE_DIR / ".env", override=True)
+    model = os.getenv("GROQ_MODEL", DEFAULT_GROQ_MODEL).strip()
+    return model or DEFAULT_GROQ_MODEL
 
 
 def is_groq_configured() -> bool:
