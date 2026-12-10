@@ -196,6 +196,79 @@ MISTAKE_CATEGORIES: List[str] = [
     "Insufficient evidence to classify",
 ]
 
+# ------------------------------------------------------------------
+# Phase 4: Interactive AI Tutor, Strategies & Visual Explanations
+# ------------------------------------------------------------------
+TUTOR_STATE_TOPIC_SELECTED: str = "TOPIC_SELECTED"
+TUTOR_STATE_EXPLAINING_CONCEPT: str = "EXPLAINING_CONCEPT"
+TUTOR_STATE_SHOWING_EXAMPLE: str = "SHOWING_EXAMPLE"
+TUTOR_STATE_CHECKING_UNDERSTANDING: str = "CHECKING_UNDERSTANDING"
+TUTOR_STATE_WAITING_FOR_ANSWER: str = "WAITING_FOR_ANSWER"
+TUTOR_STATE_EVALUATING_ANSWER: str = "EVALUATING_ANSWER"
+TUTOR_STATE_PROVIDING_HINT: str = "PROVIDING_HINT"
+TUTOR_STATE_RETEACHING: str = "RETEACHING"
+TUTOR_STATE_INDEPENDENT_PRACTICE: str = "INDEPENDENT_PRACTICE"
+TUTOR_STATE_LESSON_COMPLETED: str = "LESSON_COMPLETED"
+TUTOR_STATE_SESSION_PAUSED: str = "SESSION_PAUSED"
+
+TUTOR_STATES: List[str] = [
+    TUTOR_STATE_TOPIC_SELECTED,
+    TUTOR_STATE_EXPLAINING_CONCEPT,
+    TUTOR_STATE_SHOWING_EXAMPLE,
+    TUTOR_STATE_CHECKING_UNDERSTANDING,
+    TUTOR_STATE_WAITING_FOR_ANSWER,
+    TUTOR_STATE_EVALUATING_ANSWER,
+    TUTOR_STATE_PROVIDING_HINT,
+    TUTOR_STATE_RETEACHING,
+    TUTOR_STATE_INDEPENDENT_PRACTICE,
+    TUTOR_STATE_LESSON_COMPLETED,
+    TUTOR_STATE_SESSION_PAUSED,
+]
+
+TUTOR_SESSION_STATUS_ACTIVE: str = "active"
+TUTOR_SESSION_STATUS_PAUSED: str = "paused"
+TUTOR_SESSION_STATUS_ON_BREAK: str = "on_break"
+TUTOR_SESSION_STATUS_COMPLETED: str = "completed"
+
+TEACHING_STRATEGIES: List[str] = [
+    "Step-by-step explanation",
+    "Visual explanation",
+    "Real-world example",
+    "Analogy",
+    "Worked example",
+    "Guided problem-solving",
+    "Simplified explanation",
+    "Practice-based learning",
+]
+
+TUTOR_RESPONSE_TYPES: List[str] = [
+    "concept_explanation",
+    "worked_example",
+    "hint",
+    "visual_explanation",
+    "practice_question",
+    "answer_feedback",
+    "misconception_correction",
+    "lesson_summary",
+    "off_topic_redirect",
+]
+
+VISUALIZATION_TYPES: List[str] = [
+    "linear",
+    "quadratic",
+    "absolute_value",
+    "inequality",
+    "function",
+    "coordinate_points",
+    "number_line",
+    "fractions",
+    "geometry",
+    "transformation",
+    "angles",
+    "bar_graph",
+    "scatter_plot",
+]
+
 CHROMA_COLLECTION_NAME: str = "edumind_study_materials"
 
 
@@ -449,37 +522,25 @@ MIN_BREAK_MINUTES: int = 5
 MAX_BREAK_MINUTES: int = 60
 DEFAULT_BREAK_MINUTES: int = 10
 
-# Coming Soon roadmap items (Phase 4+ features; Curriculum Analysis & Diagnostic Assessments are live)
+# Coming Soon roadmap items (Phase 5+ features; Curriculum Analysis, Diagnostics & AI Tutor are live)
 COMING_SOON_FEATURES: List[Dict[str, str]] = [
     {
-        "title": "Personalized Learning Path",
-        "icon": "✨",
-        "phase": "Phase 4",
-        "description": "Guided AI lessons targeting your exact diagnostic gaps in the ideal order.",
-    },
-    {
-        "title": "AI Tutor",
-        "icon": "🎓",
-        "phase": "Phase 4",
-        "description": "Curriculum-grounded explanations tailored to the student's preferred learning style.",
-    },
-    {
-        "title": "Adaptive Practice",
+        "title": "Adaptive Mastery Engine",
         "icon": "⚡",
-        "phase": "Phase 4",
-        "description": "Continuous practice sessions that adjust difficulty dynamically as mastery grows.",
+        "phase": "Phase 5",
+        "description": "Continuous long-term mastery tracking and spaced-repetition reviews across every unit.",
     },
     {
-        "title": "Exam Preparation",
+        "title": "Exam Preparation Planner",
         "icon": "📝",
         "phase": "Phase 5",
-        "description": "Targeted revision schedules, timed mock exams, and formula sheet drills.",
+        "description": "Targeted exam countdown schedules, timed mock exams, and personalized formula sheet drills.",
     },
     {
-        "title": "Progress Tracking",
+        "title": "Parent Progress Analytics",
         "icon": "📈",
         "phase": "Phase 5",
-        "description": "Long-term mastery trends, study streaks, and parent-friendly progress reports.",
+        "description": "Long-term mastery trends, weekly study streaks, and parent-friendly progress reports.",
     },
 ]
 

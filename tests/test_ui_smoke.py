@@ -253,7 +253,7 @@ def test_populated_library_and_curriculum_dashboard_render_cleanly(
     at.button(key=f"onb_return_{student['id']}").click().run()
     assert not at.exception
 
-    at.button(key="dash_nav_curriculum").click().run()
+    at.button(key="side_nav_curriculum_dashboard").click().run()
     assert not at.exception
     assert at.session_state["current_page"] == "curriculum_dashboard"
 
@@ -450,3 +450,141 @@ def test_phase3_assessment_setup_session_results_mistakes_and_history_ui(
     at.button(key="side_nav_dev_rag").click().run()
     assert not at.exception
     assert at.session_state["current_page"] == "developer_tools"
+
+
+def test_phase4_tutor_workspace_study_break_and_lesson_summary_ui(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Smoke-test Phase 4 Interactive AI Tutor, Interactive Graph, Study Break, and Lesson Summary."""
+    paths = _patch_storage(tmp_path, monkeypatch, "_p4")
+    from database.db_manager import DatabaseManager
+    from models.curriculum_models import CurriculumAnalysisModel, TopicModel, UnitModel
+    from services.student_service import StudentService
+
+    db = DatabaseManager(paths["db_path"])
+    ss = StudentService(db, upload_dir=paths["up_dir"], extracted_dir=paths["ex_dir"])
+    student = ss.create_student(
+        name="Zara Patel",
+        grade_level="Grade 8",
+        subjects=["Mathematics"],
+        learning_preferences=["Visual explanations", "Step-by-step explanations"],
+        daily_study_duration=30,
+        preferred_break_duration=15,
+        onboarding_completed=True,
+    )
+    ss.set_ai_consent(student["id"], True)
+
+    curr = CurriculumAnalysisModel(
+        student_id=student["id"],
+        subject="Mathematics",
+        curriculum_status="ready",
+        summary="Linear equations",
+        units=[
+            UnitModel(
+                unit_id="u_p4",
+                name="Unit 1: Linear Functions",
+                display_order=1,
+                topics=[
+                    TopicModel(
+                        topic_id="t_p4_slope",
+                        name="Slope-Intercept Form",
+                        description="Graph y = mx + b",
+                        difficulty_level="Beginner",
+                        estimated_study_minutes=25,
+                        learning_objectives=["Identify slope and y-intercept"],
+                        suggested_learning_order=1,
+                    )
+                ],
+            )
+        ],
+    )
+    db.save_curriculum_analysis(curr)
+
+    # Seed an active tutor session with a visual message + an active practice question (0 live LLM calls)
+    sess = db.create_tutor_session(
+        student_id=student["id"],
+        subject="Mathematics",
+        unit_id="u_p4",
+        unit_name="Unit 1: Linear Functions",
+        topic_id="t_p4_slope",
+        topic_name="Slope-Intercept Form",
+        current_objective="Identify slope and y-intercept",
+        teaching_stage="WAITING_FOR_ANSWER",
+        break_duration_minutes=15,
+    )
+    db.add_tutor_message(
+        session_id=sess["id"],
+        student_id=student["id"],
+        role="tutor",
+        content="Slope measures steepness and b is the y-intercept.",
+        message_type="worked_example",
+        teaching_stage="SHOWING_EXAMPLE",
+        teaching_strategy="Visual explanation",
+        structured_payload={
+            "response_type": "worked_example",
+            "topic_id": "t_p4_slope",
+            "teaching_strategy": "Visual explanation",
+            "title": "Exploring y = mx + b",
+            "explanation": "Use the sliders to watch how slope and y-intercept move the line!",
+            "visualization": {
+                "viz_type": "linear",
+                "title": "Interactive Line",
+                "functions": [{"expression": "2*x - 1", "label": "y = 2x - 1"}],
+                "interactive_preset": "linear_slope_intercept",
+                "interactive_params": {"slope": 2.0, "intercept": -1.0},
+            },
+        },
+    )
+    db.update_tutor_session(
+        sess["id"],
+        student["id"],
+        active_question={
+            "question_id": "q_p4_ui_1",
+            "question_text": "What is the slope of $y = 4x - 2$?",
+            "question_type": "numerical",
+            "answer_options": [],
+            "correct_answer": "4",
+            "accepted_alternative_answers": [],
+            "hint": "Check the number multiplying x.",
+            "explanation": "In y = mx + b, m = 4.",
+            "step_by_step_solution": ["Compare with y = mx + b.", "Slope is 4."],
+            "is_independent_practice": True,
+            "attempt_count": 0,
+        },
+    )
+
+    at = AppTest.from_file("app.py", default_timeout=25)
+    at.run()
+    assert not at.exception
+
+    # Returning student -> Dashboard (shows Recommended Next Topic + Continue Learning CTA!)
+    at.button(key=f"onb_return_{student['id']}").click().run()
+    assert not at.exception
+    assert at.session_state["current_page"] == "dashboard"
+
+    # Click primary Continue Learning CTA -> opens seeded tutor session cleanly with interactive graph!
+    at.button(key="dash_primary_learn_cta").click().run()
+    assert not at.exception
+    assert at.session_state["current_page"] == "tutor_workspace"
+    assert at.session_state["active_tutor_session_id"] == sess["id"]
+
+    # Submit correct answer locally via SymPy (0 LLM calls!)
+    ans_key = f"tutor_q_ans_{sess['id']}_q_p4_ui_1_0"
+    at.text_input(key=ans_key).set_value("4")
+    at.button(key=f"tutor_submit_ans_{sess['id']}").click().run()
+    assert not at.exception
+
+    # Open Study Break screen -> return seamlessly
+    brk_btns = [b for b in at.button if b.label == "Take a Break"]
+    assert brk_btns
+    brk_btns[0].click().run()
+    assert not at.exception
+    at.button(key=f"brk_skip_{sess['id']}").click().run()
+    assert not at.exception
+
+    # Complete Lesson -> Lesson Summary renders cleanly!
+    next_btns = [b for b in at.button if b.label == "Next Topic"]
+    assert next_btns
+    next_btns[0].click().run()
+    assert not at.exception
+    assert at.session_state["current_page"] == "lesson_summary"

@@ -15,6 +15,7 @@ from config import (
     MASTERY_STRONG,
 )
 from services.assessment_service import AssessmentService
+from services.lesson_service import LessonService
 from views.ui_components import escape_html, format_display_date, render_metric_card
 
 
@@ -117,6 +118,7 @@ def _build_unit_chart(unit_performance: List[Dict[str, Any]]) -> Optional[go.Fig
 def render_assessment_results(
     student: Dict[str, Any],
     assessment_service: AssessmentService,
+    lesson_service: Optional[LessonService] = None,
 ) -> None:
     """Render the complete encouraging Assessment Results Dashboard."""
     sid = student["id"]
@@ -304,10 +306,33 @@ def render_assessment_results(
             ),
         )
     with b3:
-        st.button(
-            "✨ Start Personalized Learning (Coming Soon — Phase 4)",
-            disabled=True,
-            use_container_width=True,
-            key="res_personalized_soon",
-            help="Guided adaptive lessons tailored to your diagnostic results arrive in Phase 4.",
+        rec_next = (
+            lesson_service.get_recommended_next_topic(sid, subject=assessment["subject"])
+            if lesson_service is not None
+            else None
         )
+        if rec_next is not None:
+            st.button(
+                f"🎓 Start Personalized Learning: {rec_next.topic_name[:18]} →",
+                type="primary",
+                use_container_width=True,
+                key="res_personalized_start",
+                on_click=lambda s=rec_next.subject, t=rec_next.topic_id: st.session_state.update(
+                    {
+                        "active_tutor_session_id": None,
+                        "tutor_launch_subject": s,
+                        "tutor_launch_topic_id": t,
+                        "current_page": "tutor_workspace",
+                    }
+                ),
+            )
+        else:
+            st.button(
+                "🎓 Start Personalized Learning →",
+                type="primary",
+                use_container_width=True,
+                key="res_personalized_start",
+                on_click=lambda: st.session_state.update(
+                    {"active_tutor_session_id": None, "current_page": "tutor_workspace"}
+                ),
+            )

@@ -15,6 +15,8 @@ from services.document_service import (
 from services.embedding_service import EmbeddingService, EmbeddingServiceError
 from services.graph_service import GraphService
 from services.indexing_service import IndexingService
+from services.learning_evidence_service import LearningEvidenceService
+from services.lesson_service import LessonService
 from services.llm_providers import (
     BaseLLMProvider,
     GroqProvider,
@@ -41,13 +43,18 @@ from services.question_generator import QuestionGenerator
 from services.question_validator import QuestionValidator
 from services.recommendation_service import RecommendationService
 from services.retrieval_service import RetrievalService
+from services.session_memory_service import SessionMemoryService
 from services.student_service import (
     NotFoundError,
     ServiceError,
     StudentService,
     ValidationError,
 )
+from services.teaching_strategy_service import TeachingStrategyService
+from services.tutor_orchestrator import TutorOrchestrator
+from services.tutor_service import TutorService
 from services.vector_store_service import VectorStoreError, VectorStoreService
+from services.visualization_service import VisualizationService
 
 __all__ = [
     "AnswerEvaluator",
@@ -70,6 +77,8 @@ __all__ = [
     "GroqLLMService",
     "GroqProvider",
     "IndexingService",
+    "LearningEvidenceService",
+    "LessonService",
     "LLMAuthenticationError",
     "LLMCallResult",
     "LLMConfigurationError",
@@ -92,8 +101,13 @@ __all__ = [
     "RecommendationService",
     "RetrievalService",
     "ServiceError",
+    "SessionMemoryService",
     "StudentService",
+    "TeachingStrategyService",
+    "TutorOrchestrator",
+    "TutorService",
     "ValidationError",
     "VectorStoreError",
     "VectorStoreService",
+    "VisualizationService",
 ]

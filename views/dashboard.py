@@ -14,6 +14,7 @@ from config import (
 )
 from services.curriculum_service import CurriculumService
 from services.document_service import DocumentService
+from services.lesson_service import LessonService
 from views.ui_components import (
     escape_html,
     render_curriculum_status_badge,
@@ -25,6 +26,7 @@ def render_dashboard(
     student: Dict[str, Any],
     document_service: DocumentService,
     curriculum_service: Optional[CurriculumService] = None,
+    lesson_service: Optional[LessonService] = None,
 ) -> None:
     """Render the personalized student dashboard with metrics, subject cards, and roadmap."""
     if st.session_state.pop("just_completed_onboarding", False):
@@ -121,11 +123,46 @@ def render_dashboard(
             accent="amber",
         )
 
-    # Student Learning Actions (Phase 3 Focused Navigation)
+    # Recommended Next Topic & Primary Continue Learning Card (Phase 4)
+    recommended = (
+        lesson_service.get_recommended_next_topic(student["id"])
+        if lesson_service is not None
+        else None
+    )
+    if recommended is not None:
+        st.markdown("")
+        with st.container(border=True):
+            rc1, rc2 = st.columns([3.4, 1.4], vertical_alignment="center")
+            with rc1:
+                st.markdown(
+                    f'<span class="em-badge em-badge-indexed">{escape_html(recommended.priority_tag)}</span> '
+                    f'<span style="font-size:0.85rem;color:#64748B;">Recommended Next Topic • {escape_html(recommended.subject)}</span>',
+                    unsafe_allow_html=True,
+                )
+                st.markdown(f"### 🎓 {recommended.topic_name}")
+                st.caption(recommended.reason)
+            with rc2:
+                cta_lbl = "▶ Continue Learning" if recommended.has_active_session else "🚀 Start Learning"
+                st.button(
+                    cta_lbl,
+                    type="primary",
+                    use_container_width=True,
+                    key="dash_primary_learn_cta",
+                    on_click=lambda s=recommended.subject, t=recommended.topic_id, sid_val=recommended.active_session_id: st.session_state.update(
+                        {
+                            "active_tutor_session_id": sid_val,
+                            "tutor_launch_subject": None if sid_val else s,
+                            "tutor_launch_topic_id": None if sid_val else t,
+                            "current_page": "tutor_workspace",
+                        }
+                    ),
+                )
+
+    # Student Learning Actions (Phase 4 Learning-First Navigation)
     st.markdown(
         '<div class="em-section-header"><div>'
         '<div class="em-section-title">Learning Hub</div>'
-        '<div class="em-section-sub">Continue learning, check your understanding, or review past mistakes</div>'
+        '<div class="em-section-sub">Continue guided learning, check your understanding, or review mistakes</div>'
         '</div></div>',
         unsafe_allow_html=True,
     )
@@ -133,12 +170,12 @@ def render_dashboard(
     lh1, lh2, lh3, lh4, lh5 = st.columns(5)
     with lh1:
         st.button(
-            "🗺️ Continue Learning",
+            "🎓 Continue Learning",
             type="primary",
             use_container_width=True,
             key="dash_nav_curriculum",
             on_click=lambda: st.session_state.update(
-                {"current_page": "curriculum_dashboard"}
+                {"current_page": "tutor_workspace"}
             ),
         )
     with lh2:

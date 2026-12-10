@@ -456,6 +456,82 @@ class DatabaseManager:
                     ON topic_mastery(student_id, subject);
                 CREATE INDEX IF NOT EXISTS idx_mistakes_assessment
                     ON mistake_analyses(assessment_id);
+
+                -- Phase 4: Interactive AI Tutor Sessions, Messages & Learning Evidence
+                CREATE TABLE IF NOT EXISTS tutor_sessions (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    student_id INTEGER NOT NULL,
+                    subject TEXT NOT NULL,
+                    unit_id TEXT NOT NULL DEFAULT '',
+                    unit_name TEXT NOT NULL DEFAULT '',
+                    topic_id TEXT NOT NULL,
+                    topic_name TEXT NOT NULL,
+                    current_objective TEXT NOT NULL DEFAULT '',
+                    teaching_stage TEXT NOT NULL DEFAULT 'TOPIC_SELECTED',
+                    session_status TEXT NOT NULL DEFAULT 'active',
+                    strategies_attempted_json TEXT NOT NULL DEFAULT '[]',
+                    concepts_covered_json TEXT NOT NULL DEFAULT '[]',
+                    compact_summary TEXT NOT NULL DEFAULT '',
+                    recommended_next_action TEXT NOT NULL DEFAULT '',
+                    active_question_json TEXT NOT NULL DEFAULT '',
+                    active_hint_level INTEGER NOT NULL DEFAULT 0,
+                    solution_revealed INTEGER NOT NULL DEFAULT 0,
+                    total_hints_used INTEGER NOT NULL DEFAULT 0,
+                    study_seconds INTEGER NOT NULL DEFAULT 0,
+                    break_started_at TEXT NOT NULL DEFAULT '',
+                    break_duration_minutes INTEGER NOT NULL DEFAULT 10,
+                    started_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    completed_at TEXT NOT NULL DEFAULT '',
+                    FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE
+                );
+
+                CREATE TABLE IF NOT EXISTS tutor_messages (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    session_id INTEGER NOT NULL,
+                    student_id INTEGER NOT NULL,
+                    role TEXT NOT NULL,
+                    message_type TEXT NOT NULL DEFAULT 'concept_explanation',
+                    teaching_stage TEXT NOT NULL DEFAULT '',
+                    teaching_strategy TEXT NOT NULL DEFAULT '',
+                    content TEXT NOT NULL DEFAULT '',
+                    structured_json TEXT NOT NULL DEFAULT '{}',
+                    created_at TEXT NOT NULL,
+                    FOREIGN KEY (session_id) REFERENCES tutor_sessions(id) ON DELETE CASCADE,
+                    FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE
+                );
+
+                CREATE TABLE IF NOT EXISTS learning_evidence (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    student_id INTEGER NOT NULL,
+                    session_id INTEGER NOT NULL,
+                    subject TEXT NOT NULL,
+                    unit_id TEXT NOT NULL DEFAULT '',
+                    topic_id TEXT NOT NULL,
+                    topic_name TEXT NOT NULL,
+                    question_id TEXT NOT NULL DEFAULT '',
+                    question_text TEXT NOT NULL DEFAULT '',
+                    question_type TEXT NOT NULL DEFAULT 'short_answer',
+                    student_answer TEXT NOT NULL DEFAULT '',
+                    correct_answer TEXT NOT NULL DEFAULT '',
+                    is_correct INTEGER NOT NULL DEFAULT 0,
+                    independent_correct INTEGER NOT NULL DEFAULT 0,
+                    hint_used INTEGER NOT NULL DEFAULT 0,
+                    solution_viewed INTEGER NOT NULL DEFAULT 0,
+                    attempt_number INTEGER NOT NULL DEFAULT 1,
+                    evaluation_method TEXT NOT NULL DEFAULT 'deterministic',
+                    misconception_note TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE,
+                    FOREIGN KEY (session_id) REFERENCES tutor_sessions(id) ON DELETE CASCADE
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_tutor_sessions_student
+                    ON tutor_sessions(student_id, session_status, updated_at);
+                CREATE INDEX IF NOT EXISTS idx_tutor_messages_session
+                    ON tutor_messages(session_id, id);
+                CREATE INDEX IF NOT EXISTS idx_learning_evidence_student
+                    ON learning_evidence(student_id, subject, topic_id);
                 """
             )
 
@@ -2589,3 +2665,424 @@ class DatabaseManager:
                 "DELETE FROM assessment_generation_checkpoints WHERE student_id = ? AND subject = ?",
                 (int(student_id), subject),
             )
+
+    # ------------------------------------------------------------------
+    # Phase 4: Interactive AI Tutor Sessions, Messages & Learning Evidence
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _row_to_tutor_session(row: sqlite3.Row) -> Dict[str, Any]:
+        active_q_raw = row["active_question_json"] or ""
+        try:
+            active_q = json.loads(active_q_raw) if active_q_raw else None
+        except json.JSONDecodeError:
+            active_q = None
+        return {
+            "id": int(row["id"]),
+            "student_id": int(row["student_id"]),
+            "subject": str(row["subject"]),
+            "unit_id": str(row["unit_id"] or ""),
+            "unit_name": str(row["unit_name"] or ""),
+            "topic_id": str(row["topic_id"]),
+            "topic_name": str(row["topic_name"]),
+            "current_objective": str(row["current_objective"] or ""),
+            "teaching_stage": str(row["teaching_stage"] or "TOPIC_SELECTED"),
+            "session_status": str(row["session_status"] or "active"),
+            "strategies_attempted": json.loads(row["strategies_attempted_json"] or "[]"),
+            "concepts_covered": json.loads(row["concepts_covered_json"] or "[]"),
+            "compact_summary": str(row["compact_summary"] or ""),
+            "recommended_next_action": str(row["recommended_next_action"] or ""),
+            "active_question": active_q,
+            "active_hint_level": int(row["active_hint_level"] or 0),
+            "solution_revealed": bool(row["solution_revealed"]),
+            "total_hints_used": int(row["total_hints_used"] or 0),
+            "study_seconds": int(row["study_seconds"] or 0),
+            "break_started_at": str(row["break_started_at"] or ""),
+            "break_duration_minutes": int(row["break_duration_minutes"] or 10),
+            "started_at": str(row["started_at"]),
+            "updated_at": str(row["updated_at"]),
+            "completed_at": str(row["completed_at"] or ""),
+        }
+
+    def create_tutor_session(
+        self,
+        student_id: int,
+        subject: str,
+        unit_id: str,
+        unit_name: str,
+        topic_id: str,
+        topic_name: str,
+        current_objective: str = "",
+        teaching_stage: str = "TOPIC_SELECTED",
+        break_duration_minutes: int = 10,
+    ) -> Dict[str, Any]:
+        """Create and persist a new learning session owned strictly by student_id."""
+        now = _utc_now_iso()
+        with self.get_connection() as conn:
+            cursor = conn.execute(
+                """
+                INSERT INTO tutor_sessions (
+                    student_id, subject, unit_id, unit_name, topic_id, topic_name,
+                    current_objective, teaching_stage, session_status,
+                    strategies_attempted_json, concepts_covered_json, compact_summary,
+                    recommended_next_action, active_question_json, active_hint_level,
+                    solution_revealed, total_hints_used, study_seconds,
+                    break_started_at, break_duration_minutes, started_at, updated_at, completed_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', '[]', '[]', '', '', '', 0, 0, 0, 0, '', ?, ?, ?, '')
+                """,
+                (
+                    int(student_id),
+                    subject,
+                    unit_id,
+                    unit_name,
+                    topic_id,
+                    topic_name,
+                    current_objective,
+                    teaching_stage,
+                    int(break_duration_minutes),
+                    now,
+                    now,
+                ),
+            )
+            sid = int(cursor.lastrowid)
+        sess = self.get_tutor_session(sid, student_id)
+        assert sess is not None
+        return sess
+
+    def get_tutor_session(
+        self, session_id: int, student_id: int
+    ) -> Optional[Dict[str, Any]]:
+        """Fetch a tutor session strictly scoped to student_id."""
+        with self.get_connection() as conn:
+            row = conn.execute(
+                "SELECT * FROM tutor_sessions WHERE id = ? AND student_id = ?",
+                (int(session_id), int(student_id)),
+            ).fetchone()
+        return self._row_to_tutor_session(row) if row else None
+
+    def list_tutor_sessions(
+        self,
+        student_id: int,
+        subject: Optional[str] = None,
+        status: Optional[str] = None,
+        limit: int = 25,
+    ) -> List[Dict[str, Any]]:
+        """List tutor sessions for student_id ordered by most recently updated."""
+        clauses = ["student_id = ?"]
+        params: List[Any] = [int(student_id)]
+        if subject:
+            clauses.append("subject = ?")
+            params.append(subject)
+        if status:
+            clauses.append("session_status = ?")
+            params.append(status)
+        params.append(int(limit))
+        with self.get_connection() as conn:
+            rows = conn.execute(
+                f"SELECT * FROM tutor_sessions WHERE {' AND '.join(clauses)} "
+                "ORDER BY updated_at DESC, id DESC LIMIT ?",
+                tuple(params),
+            ).fetchall()
+        return [self._row_to_tutor_session(r) for r in rows]
+
+    def find_resumable_tutor_session(
+        self,
+        student_id: int,
+        subject: Optional[str] = None,
+        topic_id: Optional[str] = None,
+    ) -> Optional[Dict[str, Any]]:
+        """Return the latest non-completed tutor session for student_id (optionally filtered)."""
+        clauses = ["student_id = ?", "session_status IN ('active', 'paused', 'on_break')"]
+        params: List[Any] = [int(student_id)]
+        if subject:
+            clauses.append("subject = ?")
+            params.append(subject)
+        if topic_id:
+            clauses.append("topic_id = ?")
+            params.append(topic_id)
+        with self.get_connection() as conn:
+            row = conn.execute(
+                f"SELECT * FROM tutor_sessions WHERE {' AND '.join(clauses)} "
+                "ORDER BY updated_at DESC, id DESC LIMIT 1",
+                tuple(params),
+            ).fetchone()
+        return self._row_to_tutor_session(row) if row else None
+
+    def update_tutor_session(
+        self,
+        session_id: int,
+        student_id: int,
+        **fields: Any,
+    ) -> Optional[Dict[str, Any]]:
+        """Update allowed fields on a tutor session owned by student_id."""
+        column_map = {
+            "current_objective": "current_objective",
+            "teaching_stage": "teaching_stage",
+            "session_status": "session_status",
+            "compact_summary": "compact_summary",
+            "recommended_next_action": "recommended_next_action",
+            "active_hint_level": "active_hint_level",
+            "solution_revealed": "solution_revealed",
+            "total_hints_used": "total_hints_used",
+            "study_seconds": "study_seconds",
+            "break_started_at": "break_started_at",
+            "break_duration_minutes": "break_duration_minutes",
+            "completed_at": "completed_at",
+        }
+        json_map = {
+            "strategies_attempted": "strategies_attempted_json",
+            "concepts_covered": "concepts_covered_json",
+            "active_question": "active_question_json",
+        }
+        sets: List[str] = []
+        params: List[Any] = []
+        for k, v in fields.items():
+            if k in column_map:
+                col = column_map[k]
+                if k == "solution_revealed":
+                    v = 1 if v else 0
+                sets.append(f"{col} = ?")
+                params.append(v)
+            elif k in json_map:
+                col = json_map[k]
+                sets.append(f"{col} = ?")
+                if v is None:
+                    params.append("")
+                else:
+                    params.append(json.dumps(v, ensure_ascii=False))
+        if not sets:
+            return self.get_tutor_session(session_id, student_id)
+        sets.append("updated_at = ?")
+        params.append(_utc_now_iso())
+        params.extend([int(session_id), int(student_id)])
+        with self.get_connection() as conn:
+            conn.execute(
+                f"UPDATE tutor_sessions SET {', '.join(sets)} WHERE id = ? AND student_id = ?",
+                tuple(params),
+            )
+        return self.get_tutor_session(session_id, student_id)
+
+    def add_tutor_message(
+        self,
+        session_id: int,
+        student_id: int,
+        role: str,
+        content: str,
+        message_type: str = "concept_explanation",
+        teaching_stage: str = "",
+        teaching_strategy: str = "",
+        structured_payload: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        """Append a chronological message to a tutor session."""
+        now = _utc_now_iso()
+        s_json = json.dumps(structured_payload or {}, ensure_ascii=False)
+        with self.get_connection() as conn:
+            cursor = conn.execute(
+                """
+                INSERT INTO tutor_messages (
+                    session_id, student_id, role, message_type,
+                    teaching_stage, teaching_strategy, content, structured_json, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    int(session_id),
+                    int(student_id),
+                    role,
+                    message_type,
+                    teaching_stage,
+                    teaching_strategy,
+                    content,
+                    s_json,
+                    now,
+                ),
+            )
+            msg_id = int(cursor.lastrowid)
+        return {
+            "id": msg_id,
+            "session_id": int(session_id),
+            "student_id": int(student_id),
+            "role": role,
+            "message_type": message_type,
+            "teaching_stage": teaching_stage,
+            "teaching_strategy": teaching_strategy,
+            "content": content,
+            "structured": structured_payload or {},
+            "created_at": now,
+        }
+
+    def list_tutor_messages(
+        self, session_id: int, student_id: int
+    ) -> List[Dict[str, Any]]:
+        """Return chronological message history for session_id owned by student_id."""
+        with self.get_connection() as conn:
+            rows = conn.execute(
+                """
+                SELECT * FROM tutor_messages
+                WHERE session_id = ? AND student_id = ?
+                ORDER BY id ASC
+                """,
+                (int(session_id), int(student_id)),
+            ).fetchall()
+        results: List[Dict[str, Any]] = []
+        for r in rows:
+            try:
+                structured = json.loads(r["structured_json"] or "{}")
+            except json.JSONDecodeError:
+                structured = {}
+            results.append(
+                {
+                    "id": int(r["id"]),
+                    "session_id": int(r["session_id"]),
+                    "student_id": int(r["student_id"]),
+                    "role": str(r["role"]),
+                    "message_type": str(r["message_type"]),
+                    "teaching_stage": str(r["teaching_stage"] or ""),
+                    "teaching_strategy": str(r["teaching_strategy"] or ""),
+                    "content": str(r["content"] or ""),
+                    "structured": structured,
+                    "created_at": str(r["created_at"]),
+                }
+            )
+        return results
+
+    def record_learning_evidence(
+        self,
+        student_id: int,
+        session_id: int,
+        subject: str,
+        unit_id: str,
+        topic_id: str,
+        topic_name: str,
+        question_id: str,
+        question_text: str,
+        question_type: str,
+        student_answer: str,
+        correct_answer: str,
+        is_correct: bool,
+        independent_correct: bool,
+        hint_used: bool = False,
+        solution_viewed: bool = False,
+        attempt_number: int = 1,
+        evaluation_method: str = "deterministic",
+        misconception_note: str = "",
+    ) -> Dict[str, Any]:
+        """Persist one learning-session practice evidence record for Phase 4 & future Phase 5."""
+        now = _utc_now_iso()
+        with self.get_connection() as conn:
+            cursor = conn.execute(
+                """
+                INSERT INTO learning_evidence (
+                    student_id, session_id, subject, unit_id, topic_id, topic_name,
+                    question_id, question_text, question_type, student_answer, correct_answer,
+                    is_correct, independent_correct, hint_used, solution_viewed,
+                    attempt_number, evaluation_method, misconception_note, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    int(student_id),
+                    int(session_id),
+                    subject,
+                    unit_id,
+                    topic_id,
+                    topic_name,
+                    question_id,
+                    question_text,
+                    question_type,
+                    student_answer,
+                    correct_answer,
+                    1 if is_correct else 0,
+                    1 if independent_correct else 0,
+                    1 if hint_used else 0,
+                    1 if solution_viewed else 0,
+                    int(attempt_number),
+                    evaluation_method,
+                    misconception_note,
+                    now,
+                ),
+            )
+            ev_id = int(cursor.lastrowid)
+        return {
+            "id": ev_id,
+            "student_id": int(student_id),
+            "session_id": int(session_id),
+            "subject": subject,
+            "unit_id": unit_id,
+            "topic_id": topic_id,
+            "topic_name": topic_name,
+            "question_id": question_id,
+            "question_text": question_text,
+            "question_type": question_type,
+            "student_answer": student_answer,
+            "correct_answer": correct_answer,
+            "is_correct": bool(is_correct),
+            "independent_correct": bool(independent_correct),
+            "hint_used": bool(hint_used),
+            "solution_viewed": bool(solution_viewed),
+            "attempt_number": int(attempt_number),
+            "evaluation_method": evaluation_method,
+            "misconception_note": misconception_note,
+            "created_at": now,
+        }
+
+    def list_learning_evidence(
+        self,
+        student_id: int,
+        session_id: Optional[int] = None,
+        subject: Optional[str] = None,
+        topic_id: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
+        """List learning evidence strictly isolated to student_id."""
+        clauses = ["student_id = ?"]
+        params: List[Any] = [int(student_id)]
+        if session_id is not None:
+            clauses.append("session_id = ?")
+            params.append(int(session_id))
+        if subject:
+            clauses.append("subject = ?")
+            params.append(subject)
+        if topic_id:
+            clauses.append("topic_id = ?")
+            params.append(topic_id)
+        with self.get_connection() as conn:
+            rows = conn.execute(
+                f"SELECT * FROM learning_evidence WHERE {' AND '.join(clauses)} ORDER BY id ASC",
+                tuple(params),
+            ).fetchall()
+        return [
+            {
+                "id": int(r["id"]),
+                "student_id": int(r["student_id"]),
+                "session_id": int(r["session_id"]),
+                "subject": str(r["subject"]),
+                "unit_id": str(r["unit_id"] or ""),
+                "topic_id": str(r["topic_id"]),
+                "topic_name": str(r["topic_name"]),
+                "question_id": str(r["question_id"] or ""),
+                "question_text": str(r["question_text"] or ""),
+                "question_type": str(r["question_type"] or ""),
+                "student_answer": str(r["student_answer"] or ""),
+                "correct_answer": str(r["correct_answer"] or ""),
+                "is_correct": bool(r["is_correct"]),
+                "independent_correct": bool(r["independent_correct"]),
+                "hint_used": bool(r["hint_used"]),
+                "solution_viewed": bool(r["solution_viewed"]),
+                "attempt_number": int(r["attempt_number"] or 1),
+                "evaluation_method": str(r["evaluation_method"] or ""),
+                "misconception_note": str(r["misconception_note"] or ""),
+                "created_at": str(r["created_at"]),
+            }
+            for r in rows
+        ]
+
+    def has_active_diagnostic_assessment(self, student_id: int) -> bool:
+        """Return True if the student currently has an in-progress Diagnostic Assessment."""
+        with self.get_connection() as conn:
+            row = conn.execute(
+                """
+                SELECT COUNT(*) AS cnt FROM assessments
+                WHERE student_id = ? AND mode = 'Diagnostic Assessment'
+                  AND status IN ('in_progress', 'paused')
+                """,
+                (int(student_id),),
+            ).fetchone()
+        return int(row["cnt"] or 0) > 0

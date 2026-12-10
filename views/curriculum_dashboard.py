@@ -532,10 +532,10 @@ def _render_subject_curriculum_detail(curriculum: CurriculumAnalysisModel) -> No
                 continue
 
             for topic in sorted(visible_topics, key=lambda t: t.suggested_learning_order):
-                _render_topic_card(topic)
+                _render_topic_card(topic, subject=curriculum.subject)
 
 
-def _render_topic_card(topic: TopicModel) -> None:
+def _render_topic_card(topic: TopicModel, subject: str = "") -> None:
     """Render a detailed topic card with difficulty, LaTeX formulas, prerequisites, and citations."""
     badges_html = (
         f"{render_difficulty_badge(topic.difficulty_level)} "
@@ -639,5 +639,19 @@ def _render_topic_card(topic: TopicModel) -> None:
                 st.markdown(f"- 📄 {' • '.join(parts)}{note}")
         else:
             st.caption("Source references: Manually added or no page citation recorded.")
+
+    if subject and not topic.outside_exam_syllabus:
+        st.button(
+            f"🎓 Learn '{topic.name}' with AI Tutor →",
+            key=f"curr_learn_topic_{subject}_{topic.topic_id}",
+            on_click=lambda s=subject, tid=topic.topic_id: st.session_state.update(
+                {
+                    "active_tutor_session_id": None,
+                    "tutor_launch_subject": s,
+                    "tutor_launch_topic_id": tid,
+                    "current_page": "tutor_workspace",
+                }
+            ),
+        )
 
     st.markdown("<div style='height:0.25rem;'></div>", unsafe_allow_html=True)

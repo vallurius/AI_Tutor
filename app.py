@@ -20,6 +20,8 @@ from services.document_service import DocumentService
 from services.embedding_service import EmbeddingService
 from services.graph_service import GraphService
 from services.indexing_service import IndexingService
+from services.learning_evidence_service import LearningEvidenceService
+from services.lesson_service import LessonService
 from services.llm_service import LLMService, _sanitize_error_text
 from services.mastery_service import MasteryService
 from services.math_evaluator import MathEvaluator
@@ -28,8 +30,13 @@ from services.question_generator import QuestionGenerator
 from services.question_validator import QuestionValidator
 from services.recommendation_service import RecommendationService
 from services.retrieval_service import RetrievalService
+from services.session_memory_service import SessionMemoryService
 from services.student_service import StudentService
+from services.teaching_strategy_service import TeachingStrategyService
+from services.tutor_orchestrator import TutorOrchestrator
+from services.tutor_service import TutorService
 from services.vector_store_service import VectorStoreService
+from services.visualization_service import VisualizationService
 from views.assessment_history import render_assessment_history
 from views.assessment_results import render_assessment_results
 from views.assessment_session import render_assessment_session
@@ -38,11 +45,13 @@ from views.curriculum_dashboard import render_curriculum_dashboard
 from views.curriculum_review import render_curriculum_review
 from views.dashboard import render_dashboard
 from views.developer_tools import render_developer_tools
+from views.lesson_summary import render_lesson_summary
 from views.material_library import render_material_library
 from views.mistake_review import render_mistake_review
 from views.onboarding import render_onboarding
 from views.processing_status import render_processing_status
 from views.student_profile import render_student_profile
+from views.tutor_workspace import render_tutor_workspace
 from views.ui_components import escape_html, inject_custom_css
 from views.upload_materials import render_upload_materials
 
@@ -55,7 +64,7 @@ st.set_page_config(
 
 
 _LOGGER = logging.getLogger(__name__)
-_SERVICES_CACHE_VERSION = "3.4-multi-provider"
+_SERVICES_CACHE_VERSION = "4.0-interactive-tutor"
 
 _USER_SAFE_ERROR_NAMES = {
     "ServiceError",
@@ -182,6 +191,38 @@ def _init_services(
         recommendation_service=recommendation_service,
     )
 
+    # Phase 4: Interactive AI Tutor, Visual Math, Strategy, Session Memory & Orchestrator
+    visualization_service = VisualizationService(
+        math_evaluator=math_evaluator,
+        graph_service=graph_service,
+    )
+    strategy_service = TeachingStrategyService()
+    session_memory = SessionMemoryService(db_manager=db_manager)
+    learning_evidence = LearningEvidenceService(db_manager=db_manager)
+    tutor_service = TutorService(
+        db_manager=db_manager,
+        llm_service=llm_service,
+        retrieval_service=retrieval_service,
+        visualization_service=visualization_service,
+        strategy_service=strategy_service,
+    )
+    lesson_service = LessonService(
+        db_manager=db_manager,
+        curriculum_service=curriculum_service,
+        memory_service=session_memory,
+    )
+    tutor_orchestrator = TutorOrchestrator(
+        db_manager=db_manager,
+        lesson_service=lesson_service,
+        tutor_service=tutor_service,
+        memory_service=session_memory,
+        evidence_service=learning_evidence,
+        strategy_service=strategy_service,
+        visualization_service=visualization_service,
+        answer_evaluator=answer_evaluator,
+        question_generator=question_generator,
+    )
+
     return {
         "db": db_manager,
         "vector_store": vector_store,
@@ -195,6 +236,9 @@ def _init_services(
         "document": document_service,
         "graph": graph_service,
         "assessment": assessment_service,
+        "visualization": visualization_service,
+        "lesson": lesson_service,
+        "tutor_orchestrator": tutor_orchestrator,
     }
 
 
@@ -272,14 +316,15 @@ def _render_sidebar(
             st.markdown("##### Learning Workspace")
             nav_items = [
                 ("dashboard", "🏠 Dashboard"),
-                ("upload", "📤 Upload Materials"),
-                ("library", "📚 Study Material Library"),
-                ("processing", "⚡ Curriculum Analysis"),
-                ("curriculum_dashboard", "🗺️ Curriculum Dashboard"),
-                ("curriculum_review", "✏️ Edit Curriculum"),
+                ("tutor_workspace", "🎓 Continue Learning"),
                 ("assessment_setup", "🧭 Take Assessment"),
                 ("mistake_review", "🔍 Review Mistakes"),
                 ("assessment_history", "📊 My Progress"),
+                ("curriculum_dashboard", "🗺️ Curriculum Roadmap"),
+                ("library", "📚 Study Materials"),
+                ("upload", "📤 Upload Materials"),
+                ("processing", "⚡ Curriculum Analysis"),
+                ("curriculum_review", "✏️ Edit Curriculum"),
                 ("profile", "👤 Manage Profile"),
             ]
             for page_key, label in nav_items:
@@ -343,6 +388,8 @@ def main() -> None:
     llm_service: LLMService = services["llm"]
     graph_service: GraphService = services["graph"]
     assessment_service: AssessmentService = services["assessment"]
+    lesson_service: LessonService = services["lesson"]
+    tutor_orchestrator: TutorOrchestrator = services["tutor_orchestrator"]
 
     all_students = student_service.list_students()
 
@@ -400,6 +447,18 @@ def main() -> None:
                 student=active_student,
                 document_service=document_service,
                 curriculum_service=curriculum_service,
+                lesson_service=lesson_service,
+            )
+        elif current_page == "tutor_workspace" and active_student is not None:
+            render_tutor_workspace(
+                student=active_student,
+                student_service=student_service,
+                orchestrator=tutor_orchestrator,
+            )
+        elif current_page == "lesson_summary" and active_student is not None:
+            render_lesson_summary(
+                student=active_student,
+                orchestrator=tutor_orchestrator,
             )
         elif current_page == "profile" and active_student is not None:
             render_student_profile(
@@ -455,6 +514,7 @@ def main() -> None:
             render_assessment_results(
                 student=active_student,
                 assessment_service=assessment_service,
+                lesson_service=lesson_service,
             )
         elif current_page == "mistake_review" and active_student is not None:
             render_mistake_review(

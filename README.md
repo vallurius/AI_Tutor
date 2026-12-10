@@ -94,7 +94,8 @@ Required / configurable variables:
 | `LLM_PROVIDER` | `groq` | Primary LLM provider (`groq` or `openai`; Groq remains default when configured) |
 | `LLM_ENABLE_OPENAI_FALLBACK` | `false` | Set `true` to automatically fall back to OpenAI when Groq hits rate limits |
 | `LLM_DAILY_SPEND_LIMIT_USD` | `0.50` | Hard daily estimated spend limit enforced before live API calls |
-| `LLM_MAX_OUTPUT_TOKENS` | `2048` | Maximum output tokens per LLM completion |
+| `LLM_MAX_OUTPUT_TOKENS` | `4096` | Maximum output tokens per LLM completion |
+| `OPENAI_REASONING_EFFORT` | `low` | Reasoning effort for GPT-5 / o-series models (`minimal`, `low`, `medium`, `high`) |
 | `GROQ_API_KEY` | *(optional if using OpenAI)* | Groq API key loaded from `.env` (never shown in UI/logs) |
 | `GROQ_MODEL` | `openai/gpt-oss-120b` | Configurable Groq LLM model (e.g., `openai/gpt-oss-120b`, `openai/gpt-oss-20b`, `qwen/qwen3.8-27b`) |
 | `OPENAI_API_KEY` | *(optional if using Groq)* | OpenAI API key loaded from `.env` (never shown in UI/logs) |
@@ -102,15 +103,15 @@ Required / configurable variables:
 | `GROQ_TEMPERATURE` | `0.1` | Low temperature for structured curriculum accuracy |
 | `GROQ_TIMEOUT_SECONDS` | `45` | Request timeout per Groq call |
 | `GROQ_MAX_RETRIES` | `3` | Bounded exponential backoff retries on transient/rate-limit errors |
-| `GROQ_MAX_REQUESTS_PER_ANALYSIS` | `12` | Request budget cap per curriculum analysis run |
-| `GROQ_MAX_INPUT_CHARS_PER_BATCH` | `14000` | Character budget per analysis batch |
+| `GROQ_MAX_REQUESTS_PER_ANALYSIS` | `20` | Request budget cap per curriculum analysis run |
+| `GROQ_MAX_INPUT_CHARS_PER_BATCH` | `6500` | Character budget per analysis batch |
 | `EMBEDDING_MODEL` | `sentence-transformers/all-MiniLM-L6-v2` | Local HuggingFace embedding model (no paid API) |
 | `EMBEDDING_BATCH_SIZE` | `32` | Batch size for local embedding generation |
 | `CHUNK_SIZE` | `1000` | Target chunk size in characters |
 | `CHUNK_OVERLAP` | `150` | Overlap between consecutive chunks |
 | `VECTOR_DB_PATH` | `storage/vector_db` | Persistent ChromaDB directory |
 | `DATABASE_PATH` | `storage/edumind.db` | Local SQLite database file |
-| `QUESTION_BATCH_SIZE` | `5` | Questions generated per Groq batch |
+| `QUESTION_BATCH_SIZE` | `3` | Questions generated per LLM batch |
 | `NUMERICAL_TOLERANCE` | `0.001` | Relative/absolute tolerance for SymPy numerical grading |
 | `MASTERY_MIN_QUESTIONS` | `3` | Minimum independent questions per topic before assigning mastery band |
 
@@ -145,11 +146,17 @@ Required / configurable variables:
 
 ---
 
-## Guided Workflow (Phase 2)
+## Guided Workflow (Phases 1–4)
 
-`Student Profile → Upload Materials → Index Materials → Analyze Curriculum → Review Curriculum → Diagnostic Assessment (Coming Soon — Phase 3)`
+`Student Profile → Upload Materials → Curriculum Analysis → Diagnostic Assessment → Interactive AI Tutor (Visual Explanations & Guided Practice) → Lesson Summary → Next Recommended Topic`
 
-- **Local Embeddings First**: Clicking **Index Materials** chunks documents and computes `all-MiniLM-L6-v2` embeddings locally into `storage/vector_db/`.
-- **Explicit Consent Before Groq**: A parent or authorized user must explicitly grant consent before study material excerpts are sent to Groq. Student names and school names are never sent to the LLM.
-- **No Auto-LLM Calls on Rerender**: Groq API calls only execute when the user explicitly clicks **Generate / Update / Retry / Regenerate Curriculum**.
-- **Developer RAG Inspector**: Collapsed by default under **Developer Tools** in the sidebar to inspect chunks, citations, scores, and student isolation without cluttering the student dashboard.
+- **Phase 4 Interactive AI Tutor**:
+  - **Personalized Entry**: Automatically recommends the next optimal topic (honoring resumable sessions, diagnostic knowledge gaps, prerequisite order, and approved curriculum), or lets students pick any topic manually without taking an assessment first.
+  - **State-Driven Teaching Flow**: Guides students step-by-step (`TOPIC_SELECTED` → `EXPLAINING_CONCEPT` → `SHOWING_EXAMPLE` → `CHECKING_UNDERSTANDING` → `WAITING_FOR_ANSWER` → `EVALUATING_ANSWER` / `PROVIDING_HINT` / `RETEACHING` → `INDEPENDENT_PRACTICE` → `LESSON_COMPLETED` / `SESSION_PAUSED`).
+  - **Adaptive Teaching Strategies**: Rotates to a fresh teaching strategy (visual, real-world example, analogy, simplified explanation, worked example, guided problem-solving) whenever a student asks to explain again or more simply.
+  - **Programmatic & Interactive Math Visuals**: Renders coordinate planes, linear/quadratic/absolute-value functions, shaded inequalities, number lines, fractions, geometric shapes, 2D transformations (translation, reflection, rotation, dilation), angles, bar graphs, and scatter plots via Plotly + SymPy — with local interactive slider explorers that update at \$0 API cost.
+  - **Socratic Guidance & Practice Evidence**: Gives one hint at a time without leaking final answers, blocks *Show Full Solution* during active diagnostic assessments, evaluates math locally via SymPy, and tracks independent vs. hinted vs. solution-viewed answers separately in SQLite.
+  - **Study Breaks & Persistent Session Memory**: Saves full chronological conversation history, compact rolling LLM context, and non-blocking study break timers in SQLite (`tutor_sessions`, `tutor_messages`, `learning_evidence`).
+  - **Educational Guardrails & Cost Control**: Politely redirects off-topic and prompt-injection queries locally at \$0 API cost, enforces daily spend caps, and allows reviewing cached lessons and local interactive visuals when budget limits are reached.
+- **Local Processing First**: OCR (`RapidOCR`), embeddings (`all-MiniLM-L6-v2`), ChromaDB vector search, SymPy math validation, and Plotly visualizations all run 100% locally.
+- **Developer Inspector**: Collapsed under **Developer Tools** in the sidebar to inspect RAG chunks, extraction metadata, assessment diagnostics, and per-provider LLM token usage & estimated USD costs without cluttering the student dashboard.
