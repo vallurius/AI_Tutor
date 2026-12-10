@@ -1,4 +1,4 @@
-"""Headless Streamlit AppTest tests verifying onboarding and all workspace views render cleanly."""
+"""Headless Streamlit AppTest tests verifying Phase 1 and Phase 2 views render cleanly."""
 
 from __future__ import annotations
 
@@ -7,18 +7,43 @@ from pathlib import Path
 import pytest
 from streamlit.testing.v1 import AppTest
 
+from models.curriculum_models import (
+    CurriculumAnalysisModel,
+    FormulaItem,
+    PrerequisiteItem,
+    SourceReference,
+    SubtopicModel,
+    TopicModel,
+    UnitModel,
+)
+
+
+def _patch_storage(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, suffix: str = "") -> dict:
+    import config
+
+    db_path = tmp_path / f"edumind{suffix}.db"
+    up_dir = tmp_path / f"uploads{suffix}"
+    ex_dir = tmp_path / f"extracted{suffix}"
+    vec_dir = tmp_path / f"vector_db{suffix}"
+    monkeypatch.setattr(config, "DATABASE_PATH", db_path)
+    monkeypatch.setattr(config, "UPLOAD_DIR", up_dir)
+    monkeypatch.setattr(config, "EXTRACTED_DIR", ex_dir)
+    monkeypatch.setattr(config, "VECTOR_DB_PATH", vec_dir)
+    return {
+        "db_path": db_path,
+        "up_dir": up_dir,
+        "ex_dir": ex_dir,
+        "vec_dir": vec_dir,
+    }
+
 
 def test_full_onboarding_and_workspace_navigation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Walk through Steps 1-5 of onboarding and navigate across all workspace views."""
-    import config
+    """Walk through Steps 1-5 of onboarding and navigate across all Phase 1 & Phase 2 views."""
+    _patch_storage(tmp_path, monkeypatch, "_onb")
 
-    monkeypatch.setattr(config, "DATABASE_PATH", tmp_path / "edumind.db")
-    monkeypatch.setattr(config, "UPLOAD_DIR", tmp_path / "uploads")
-    monkeypatch.setattr(config, "EXTRACTED_DIR", tmp_path / "extracted")
-
-    at = AppTest.from_file("app.py", default_timeout=20)
+    at = AppTest.from_file("app.py", default_timeout=25)
     at.run()
     assert not at.exception
 
@@ -54,6 +79,21 @@ def test_full_onboarding_and_workspace_navigation(
     assert not at.exception
     assert at.session_state["current_page"] == "upload"
 
+    # Navigate to Index & Analyze (processing)
+    at.button(key="side_nav_processing").click().run()
+    assert not at.exception
+    assert at.session_state["current_page"] == "processing"
+
+    # Navigate to Curriculum Dashboard
+    at.button(key="side_nav_curriculum_dashboard").click().run()
+    assert not at.exception
+    assert at.session_state["current_page"] == "curriculum_dashboard"
+
+    # Navigate to Curriculum Review & Edit
+    at.button(key="side_nav_curriculum_review").click().run()
+    assert not at.exception
+    assert at.session_state["current_page"] == "curriculum_review"
+
     # Navigate to Study Material Library
     at.button(key="side_nav_library").click().run()
     assert not at.exception
@@ -64,24 +104,22 @@ def test_full_onboarding_and_workspace_navigation(
     assert not at.exception
     assert at.session_state["current_page"] == "profile"
 
+    # Navigate to hidden Developer RAG Testing Interface
+    at.button(key="side_nav_dev_rag").click().run()
+    assert not at.exception
+    assert at.session_state["current_page"] == "developer_tools"
+
 
 def test_returning_student_bypasses_onboarding_directly_to_dashboard(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Verify returning students can click their profile to enter dashboard directly."""
-    import config
+    paths = _patch_storage(tmp_path, monkeypatch, "_ret")
     from database.db_manager import DatabaseManager
     from services.student_service import StudentService
 
-    db_path = tmp_path / "edumind_ret.db"
-    up_dir = tmp_path / "uploads_ret"
-    ex_dir = tmp_path / "extracted_ret"
-    monkeypatch.setattr(config, "DATABASE_PATH", db_path)
-    monkeypatch.setattr(config, "UPLOAD_DIR", up_dir)
-    monkeypatch.setattr(config, "EXTRACTED_DIR", ex_dir)
-
-    db = DatabaseManager(db_path)
-    svc = StudentService(db, upload_dir=up_dir, extracted_dir=ex_dir)
+    db = DatabaseManager(paths["db_path"])
+    svc = StudentService(db, upload_dir=paths["up_dir"], extracted_dir=paths["ex_dir"])
     student = svc.create_student(
         name="Aarav Sharma",
         grade_level="Grade 9",
@@ -90,38 +128,32 @@ def test_returning_student_bypasses_onboarding_directly_to_dashboard(
         onboarding_completed=True,
     )
 
-    at = AppTest.from_file("app.py", default_timeout=20)
+    at = AppTest.from_file("app.py", default_timeout=25)
     at.run()
     assert not at.exception
 
-    # One click on returning student button opens Dashboard immediately
     at.button(key=f"onb_return_{student['id']}").click().run()
     assert not at.exception
     assert at.session_state["current_page"] == "dashboard"
     assert at.session_state["active_student_id"] == student["id"]
 
 
-def test_library_renders_populated_documents_and_preview_cleanly(
+def test_populated_library_and_curriculum_dashboard_render_cleanly(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Verify Study Material Library renders populated docs, preview, and edit form cleanly."""
-    import config
+    """Verify populated Material Library, Curriculum Dashboard (Plotly + LaTeX), and Review render cleanly."""
+    paths = _patch_storage(tmp_path, monkeypatch, "_pop")
     from database.db_manager import DatabaseManager
     from services.document_processor import DocumentProcessor
     from services.document_service import DocumentService
     from services.student_service import StudentService
     from tests.conftest import make_image_bytes, make_text_pdf
 
-    db_path = tmp_path / "edumind_lib.db"
-    up_dir = tmp_path / "uploads_lib"
-    ex_dir = tmp_path / "extracted_lib"
-    monkeypatch.setattr(config, "DATABASE_PATH", db_path)
-    monkeypatch.setattr(config, "UPLOAD_DIR", up_dir)
-    monkeypatch.setattr(config, "EXTRACTED_DIR", ex_dir)
-
-    db = DatabaseManager(db_path)
-    student_svc = StudentService(db, upload_dir=up_dir, extracted_dir=ex_dir)
-    doc_svc = DocumentService(db, DocumentProcessor(), upload_dir=up_dir, extracted_dir=ex_dir)
+    db = DatabaseManager(paths["db_path"])
+    student_svc = StudentService(db, upload_dir=paths["up_dir"], extracted_dir=paths["ex_dir"])
+    doc_svc = DocumentService(
+        db, DocumentProcessor(), upload_dir=paths["up_dir"], extracted_dir=paths["ex_dir"]
+    )
 
     student = student_svc.create_student(
         name="Sofia Lin",
@@ -153,21 +185,85 @@ def test_library_renders_populated_documents_and_preview_cleanly(
         material_type="Formula sheet",
     )
 
-    at = AppTest.from_file("app.py", default_timeout=20)
+    # Seed a persisted structured curriculum directly in SQLite (no live Groq call!)
+    curriculum = CurriculumAnalysisModel(
+        student_id=student["id"],
+        subject="Chemistry",
+        curriculum_status="ready",
+        summary="Covers balanced equations and stoichiometry yield calculations.",
+        units=[
+            UnitModel(
+                name="Unit 4: Stoichiometry",
+                description="Quantitative relationships in chemical reactions.",
+                display_order=1,
+                topics=[
+                    TopicModel(
+                        name="Balancing Chemical Equations",
+                        description="Conserve mass across reactants and products.",
+                        difficulty_level="Beginner",
+                        estimated_study_minutes=30,
+                        subtopics=[SubtopicModel(name="Molar Ratios", description="Coefficients")],
+                        learning_objectives=["Balance multi-step chemical equations."],
+                        key_concepts=["Conservation of Mass"],
+                        important_formulas=[
+                            FormulaItem(expression="n = \\frac{m}{M}", description="Moles from mass")
+                        ],
+                        prerequisites=[
+                            PrerequisiteItem(name="Chemical Formulas", source="ai_inferred")
+                        ],
+                        source_references=[
+                            SourceReference(
+                                document_id=pdf_doc["id"],
+                                document_name=pdf_doc["original_filename"],
+                                unit_chapter="Unit 4",
+                                page_number=1,
+                            )
+                        ],
+                        suggested_learning_order=1,
+                    ),
+                    TopicModel(
+                        name="Limiting Reactants",
+                        description="Identify which reactant runs out first.",
+                        difficulty_level="Intermediate",
+                        estimated_study_minutes=45,
+                        prerequisites=[
+                            PrerequisiteItem(name="Balancing Chemical Equations", source="explicit")
+                        ],
+                        source_references=[
+                            SourceReference(
+                                document_id=pdf_doc["id"],
+                                document_name=pdf_doc["original_filename"],
+                                unit_chapter="Unit 4",
+                                page_number=2,
+                            )
+                        ],
+                        suggested_learning_order=2,
+                    ),
+                ],
+            )
+        ],
+    )
+    db.save_curriculum_analysis(curriculum)
+
+    at = AppTest.from_file("app.py", default_timeout=25)
     at.run()
     assert not at.exception
 
-    # Open Sofia's dashboard and navigate to Library
+    # Returning student -> Dashboard -> Curriculum Dashboard -> Curriculum Review -> Library
     at.button(key=f"onb_return_{student['id']}").click().run()
     assert not at.exception
-    at.button(key="dash_nav_library").click().run()
-    assert not at.exception
-    assert at.session_state["current_page"] == "library"
 
-    # Toggle Preview on PDF document
+    at.button(key="dash_nav_curriculum").click().run()
+    assert not at.exception
+    assert at.session_state["current_page"] == "curriculum_dashboard"
+
+    at.button(key="curr_go_review").click().run()
+    assert not at.exception
+    assert at.session_state["current_page"] == "curriculum_review"
+
+    at.button(key="side_nav_library").click().run()
+    assert not at.exception
     at.button(key=f"btn_prev_{pdf_doc['id']}").click().run()
     assert not at.exception
-
-    # Toggle Edit Metadata on PDF document
     at.button(key=f"btn_edit_{pdf_doc['id']}").click().run()
     assert not at.exception

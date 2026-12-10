@@ -1,20 +1,32 @@
-"""EduMind AI — Phase 1 Streamlit Application Entrypoint."""
+"""EduMind AI — Phase 1 & Phase 2 Streamlit Application Entrypoint."""
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional, Tuple
+from pathlib import Path
+from typing import Any, Dict, List, Optional
 
 import streamlit as st
 
 import config
 from config import APP_NAME, APP_TAGLINE, ensure_directories
 from database.db_manager import DatabaseManager
+from services.chunking_service import ChunkingService
+from services.curriculum_service import CurriculumService
 from services.document_processor import DocumentProcessor
 from services.document_service import DocumentService
+from services.embedding_service import EmbeddingService
+from services.indexing_service import IndexingService
+from services.llm_service import GroqLLMService
+from services.retrieval_service import RetrievalService
 from services.student_service import StudentService
+from services.vector_store_service import VectorStoreService
+from views.curriculum_dashboard import render_curriculum_dashboard
+from views.curriculum_review import render_curriculum_review
 from views.dashboard import render_dashboard
+from views.developer_tools import render_developer_tools
 from views.material_library import render_material_library
 from views.onboarding import render_onboarding
+from views.processing_status import render_processing_status
 from views.student_profile import render_student_profile
 from views.ui_components import escape_html, inject_custom_css
 from views.upload_materials import render_upload_materials
@@ -29,20 +41,62 @@ st.set_page_config(
 
 @st.cache_resource
 def _init_services(
-    db_path: str, upload_dir: str, extracted_dir: str
-) -> Tuple[StudentService, DocumentService]:
-    """Initialize local storage directories, SQLite database, and backend services."""
-    from pathlib import Path
-
+    db_path: str,
+    upload_dir: str,
+    extracted_dir: str,
+    vector_db_path: str,
+) -> Dict[str, Any]:
+    """Initialize local storage, SQLite DB, ChromaDB vector store, and all backend services."""
     db_p = Path(db_path)
     up_p = Path(upload_dir)
     ex_p = Path(extracted_dir)
-    ensure_directories(db_p, up_p, ex_p)
+    vec_p = Path(vector_db_path)
+
+    ensure_directories(db_p, up_p, ex_p, vec_p)
     db_manager = DatabaseManager(db_p)
+    vector_store = VectorStoreService(
+        persist_directory=vec_p,
+        embedding_model=config.EMBEDDING_MODEL,
+        indexing_version=config.INDEXING_VERSION,
+    )
+    chunking_service = ChunkingService(
+        chunk_size=config.CHUNK_SIZE,
+        chunk_overlap=config.CHUNK_OVERLAP,
+    )
+    embedding_service = EmbeddingService(
+        model_name=config.EMBEDDING_MODEL,
+        batch_size=config.EMBEDDING_BATCH_SIZE,
+    )
+    indexing_service = IndexingService(
+        db_manager=db_manager,
+        chunking_service=chunking_service,
+        embedding_service=embedding_service,
+        vector_store=vector_store,
+        indexing_version=config.INDEXING_VERSION,
+    )
+    retrieval_service = RetrievalService(
+        embedding_service=embedding_service,
+        vector_store=vector_store,
+    )
+    llm_service = GroqLLMService(
+        db_manager=db_manager,
+        model=config.GROQ_MODEL,
+        temperature=config.GROQ_TEMPERATURE,
+        timeout_seconds=config.GROQ_TIMEOUT_SECONDS,
+        max_retries=config.GROQ_MAX_RETRIES,
+    )
+    curriculum_service = CurriculumService(
+        db_manager=db_manager,
+        llm_service=llm_service,
+        analysis_version=config.CURRICULUM_ANALYSIS_VERSION,
+        max_chars_per_batch=config.GROQ_MAX_INPUT_CHARS_PER_BATCH,
+        max_requests_per_analysis=config.GROQ_MAX_REQUESTS_PER_ANALYSIS,
+    )
     student_service = StudentService(
         db_manager=db_manager,
         upload_dir=up_p,
         extracted_dir=ex_p,
+        vector_store=vector_store,
     )
     processor = DocumentProcessor()
     document_service = DocumentService(
@@ -50,15 +104,27 @@ def _init_services(
         processor=processor,
         upload_dir=up_p,
         extracted_dir=ex_p,
+        vector_store=vector_store,
     )
-    return student_service, document_service
+    return {
+        "db": db_manager,
+        "vector_store": vector_store,
+        "chunking": chunking_service,
+        "embedding": embedding_service,
+        "indexing": indexing_service,
+        "retrieval": retrieval_service,
+        "llm": llm_service,
+        "curriculum": curriculum_service,
+        "student": student_service,
+        "document": document_service,
+    }
 
 
 def _render_sidebar(
     completed_students: List[Dict[str, Any]],
     active_student: Optional[Dict[str, Any]],
 ) -> None:
-    """Render branded navigation sidebar with multi-student profile switcher."""
+    """Render branded navigation sidebar with multi-student switcher and collapsible dev tools."""
     with st.sidebar:
         st.markdown(
             f"""
@@ -103,6 +169,7 @@ def _render_sidebar(
                 st.session_state["current_page"] = "dashboard"
                 st.session_state.pop("onboarding_student_id", None)
                 st.session_state.pop("onboarding_step", None)
+                st.session_state.pop("curriculum_selected_subject", None)
                 st.rerun()
 
         current_page = st.session_state.get("current_page", "onboarding")
@@ -112,6 +179,9 @@ def _render_sidebar(
             nav_items = [
                 ("dashboard", "🏠 Dashboard"),
                 ("upload", "📤 Upload Materials"),
+                ("processing", "⚡ Index & Analyze"),
+                ("curriculum_dashboard", "🗺️ Curriculum Dashboard"),
+                ("curriculum_review", "✏️ Review & Edit Curriculum"),
                 ("library", "📚 Study Material Library"),
                 ("profile", "👤 Manage Profile"),
             ]
@@ -139,25 +209,43 @@ def _render_sidebar(
             st.rerun()
 
         st.markdown("")
+        with st.expander("🛠️ Developer Tools", expanded=False):
+            st.caption("Internal RAG retrieval & vector index inspector.")
+            if st.button(
+                "Open RAG Testing Interface",
+                use_container_width=True,
+                key="side_nav_dev_rag",
+            ):
+                st.session_state["current_page"] = "developer_tools"
+                st.rerun()
+
         st.caption(
-            "🔒 **Phase 1 • Local-Only Mode**\n\n"
-            "All student profiles and study materials are stored strictly on your device."
+            "🔒 **Local Embeddings • Consent-Gated AI**\n\n"
+            "Embeddings & vector search stay on your device. "
+            "Academic excerpts are sent to Groq only after explicit consent."
         )
 
 
 def main() -> None:
     """Run the EduMind AI Streamlit application."""
     inject_custom_css()
-    student_service, document_service = _init_services(
+    services = _init_services(
         str(config.DATABASE_PATH),
         str(config.UPLOAD_DIR),
         str(config.EXTRACTED_DIR),
+        str(config.VECTOR_DB_PATH),
     )
+    student_service: StudentService = services["student"]
+    document_service: DocumentService = services["document"]
+    indexing_service: IndexingService = services["indexing"]
+    retrieval_service: RetrievalService = services["retrieval"]
+    curriculum_service: CurriculumService = services["curriculum"]
+    vector_store: VectorStoreService = services["vector_store"]
+    llm_service: GroqLLMService = services["llm"]
 
     all_students = student_service.list_students()
     completed_students = [s for s in all_students if s["onboarding_completed"]]
 
-    # Resolve currently active student if set
     active_student_id = st.session_state.get("active_student_id")
     active_student: Optional[Dict[str, Any]] = (
         student_service.get_student(int(active_student_id))
@@ -173,8 +261,8 @@ def main() -> None:
 
     current_page: str = st.session_state["current_page"]
 
-    # Guard workspace routes if no active student is selected
-    if current_page != "onboarding" and active_student is None:
+    # Guard student workspace routes when no active student is selected
+    if current_page not in ("onboarding", "developer_tools") and active_student is None:
         current_page = "onboarding"
         st.session_state["current_page"] = "onboarding"
 
@@ -190,6 +278,7 @@ def main() -> None:
             render_dashboard(
                 student=active_student,
                 document_service=document_service,
+                curriculum_service=curriculum_service,
             )
         elif current_page == "profile" and active_student is not None:
             render_student_profile(
@@ -203,10 +292,38 @@ def main() -> None:
                 document_service=document_service,
                 student_service=student_service,
             )
+        elif current_page == "processing" and active_student is not None:
+            render_processing_status(
+                student=active_student,
+                student_service=student_service,
+                document_service=document_service,
+                indexing_service=indexing_service,
+                curriculum_service=curriculum_service,
+            )
+        elif current_page == "curriculum_dashboard" and active_student is not None:
+            render_curriculum_dashboard(
+                student=active_student,
+                document_service=document_service,
+                curriculum_service=curriculum_service,
+            )
+        elif current_page == "curriculum_review" and active_student is not None:
+            render_curriculum_review(
+                student=active_student,
+                student_service=student_service,
+                curriculum_service=curriculum_service,
+            )
         elif current_page == "library" and active_student is not None:
             render_material_library(
                 student=active_student,
                 document_service=document_service,
+            )
+        elif current_page == "developer_tools":
+            render_developer_tools(
+                student_service=student_service,
+                document_service=document_service,
+                retrieval_service=retrieval_service,
+                vector_store=vector_store,
+                llm_service=llm_service,
             )
         else:
             render_onboarding(

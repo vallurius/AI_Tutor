@@ -11,10 +11,10 @@ env/
 .mypy_cache/
 .ruff_cache/
 
-# Environment
+# Environment (never commit secrets)
 .env
 
-# Local database & user storage (keep directory structure via .gitkeep)
+# Local database, uploads, extracted text, and vector DB (keep folder layout via .gitkeep)
 storage/*.db
 storage/*.db-journal
 storage/*.db-wal
@@ -23,6 +23,8 @@ storage/uploads/*
 !storage/uploads/.gitkeep
 storage/extracted/*
 !storage/extracted/.gitkeep
+storage/vector_db/*
+!storage/vector_db/.gitkeep
 
 # OS & IDE
 .DS_Store

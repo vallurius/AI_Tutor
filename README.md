@@ -1,24 +1,22 @@
-# EduMind AI — Adaptive Learning Tutor (Phase 1)
+# EduMind AI — Adaptive Learning Tutor (Phase 1 & Phase 2)
 
-**EduMind AI** is a local-first, student-friendly Adaptive Learning Tutor built with Python, Streamlit, and SQLite.  
-Phase 1 establishes multi-student profile management, guided onboarding, local curriculum material ingestion with page-preserving text extraction, a student-isolated Study Material Library, and a personalized Student Dashboard — designed cleanly for future Groq, RAG, and LangGraph phases.
+**EduMind AI** is a local-first, privacy-conscious Adaptive Learning Tutor built with Python, Streamlit, SQLite, local `sentence-transformers` embeddings, ChromaDB, LangChain, and Groq.
+
+- **Phase 1**: Multi-student profile management, guided onboarding, local PDF/DOCX/TXT/image upload & page-preserving extraction, SHA-256 deduplication, student-isolated Study Material Library, and Student Dashboard.
+- **Phase 2**: Local document chunking & `sentence-transformers/all-MiniLM-L6-v2` embeddings, persistent ChromaDB vector storage with strict student isolation, reusable RAG semantic retrieval, consent-gated Groq AI Curriculum Analysis with Pydantic validation & batch checkpointing, interactive Plotly Learning Roadmap, Curriculum Review/Editing (preserving manual edits across regenerations), and a hidden Developer RAG Testing Interface.
 
 ---
 
-## Features Implemented in Phase 1
+## Python & Dependency Compatibility
 
-- **Multi-Student Profile Management**: Create, select, edit, and delete profiles for multiple students (Grade 1–12), including subjects, optional school & curriculum, learning preferences, preferred difficulty level, daily study & break durations, and learning goals.
-- **Guided 5-Step Onboarding**: Step-by-step setup with progress stepper, validation, Next/Back controls, review screen, and automatic navigation to the dashboard. Returning students can jump straight to their dashboard without repeating onboarding.
-- **Study Material Upload & Processing**:
-  - Supports **PDF, DOCX, TXT, PNG, JPG, JPEG**.
-  - Extracts text locally via **PyMuPDF** (PDF), **python-docx** (DOCX paragraphs & tables), and UTF-8/fallback text decoding (TXT), preserving page numbers wherever possible.
-  - Detects duplicate uploads per student via **SHA-256 content hashing**.
-  - Handles corrupted and password-protected files gracefully without exposing technical stack traces.
-  - Automatically identifies **scanned PDFs and images** requiring OCR, preserves the original file, and marks them as `Pending OCR`.
-  - Saves structured page-level JSON payloads in `storage/extracted/` ready for future chunking, embeddings, and RAG.
-- **Student-Isolated Study Material Library**: Search by filename, filter by subject, unit/chapter, material type, and processing status; preview extracted text page-by-page; edit metadata; download original files safely; and delete with confirmation.
-- **Personalized Student Dashboard**: Welcome banner, summary cards, per-subject material cards, quick navigation, and a clearly labeled **Coming Soon** roadmap for Phases 2–4.
-- **Privacy & Security First**: All data stays local in SQLite (`storage/edumind.db`) and isolated per-student storage directories. No unnecessary personal details (no DOB, address, or contact info) and zero external AI calls in Phase 1.
+- **Python**: **3.9.6+** (or **Python 3.10–3.12**, recommended)
+- **SQLite requirement (ChromaDB)**: ChromaDB requires `sqlite3 >= 3.35.0`.
+  - Check your Python's SQLite version:
+    ```bash
+    python3 -c "import sqlite3; print(sqlite3.sqlite_version)"
+    ```
+  - On macOS x86_64, older Homebrew Python 3.9.1 bundles SQLite `3.34.0`, whereas macOS system `/usr/bin/python3` (Python 3.9.6) bundles SQLite `3.43.2`. Using `/usr/bin/python3` or upgrading to Python 3.10+ avoids ChromaDB SQLite errors.
+- **Prebuilt Wheel Pins**: `requirements.txt` pins `numpy>=1.24.0,<2.0.0` (required for PyTorch 2.2.2 compatibility on macOS x86_64) and `bcrypt>=4.0.0,<5.0.0` (avoids needing a Rust compiler for ChromaDB dependencies).
 
 ---
 
@@ -36,53 +34,85 @@ Phase 1 establishes multi-student profile management, guided onboarding, local c
 │   └── config.toml
 ├── database/
 │   ├── __init__.py
-│   └── db_manager.py
+│   └── db_manager.py              # SQLite + non-destructive Phase 2 migrations
+├── models/
+│   ├── __init__.py
+│   └── curriculum_models.py       # Pydantic v2 schemas & stable IDs
+├── prompts/
+│   ├── __init__.py
+│   └── curriculum_prompts.py      # Prompt-injection-resistant curriculum prompts
 ├── services/
 │   ├── __init__.py
 │   ├── student_service.py
+│   ├── document_processor.py
 │   ├── document_service.py
-│   └── document_processor.py
+│   ├── llm_service.py             # Reusable Groq + LangChain + cache + backoff
+│   ├── chunking_service.py        # LangChain RecursiveCharacterTextSplitter
+│   ├── embedding_service.py       # Local all-MiniLM-L6-v2 batched embeddings
+│   ├── vector_store_service.py    # Persistent ChromaDB with student isolation
+│   ├── indexing_service.py        # Orchestrates chunk -> embed -> ChromaDB
+│   ├── retrieval_service.py       # Student-isolated RAG retrieval + citations
+│   └── curriculum_service.py      # Batched AI curriculum analysis & edit preservation
 ├── views/
-│   ├── __init__.py
 │   ├── ui_components.py
 │   ├── onboarding.py
 │   ├── dashboard.py
 │   ├── student_profile.py
 │   ├── upload_materials.py
-│   └── material_library.py
+│   ├── material_library.py
+│   ├── processing_status.py       # Guided Index Materials & Analyze Curriculum hub
+│   ├── curriculum_dashboard.py    # Summary metrics, Plotly roadmap, unit/topic explorer
+│   ├── curriculum_review.py       # Manual editing, reordering, syllabus exclusions
+│   └── developer_tools.py         # Collapsible developer-only RAG inspector
 ├── utils/
-│   ├── __init__.py
 │   ├── validators.py
 │   └── file_utils.py
 ├── assets/
 │   └── styles.css
 ├── storage/
 │   ├── uploads/
-│   └── extracted/
+│   ├── extracted/
+│   └── vector_db/                 # Persistent ChromaDB directory
 └── tests/
-    ├── test_student_service.py
-    ├── test_validators_and_files.py
-    ├── test_document_processor.py
-    └── test_document_service_and_db.py
 ```
 
 ---
 
-## Requirements
+## Environment Configuration
 
-- Python **3.9 or higher**
-- `pip` (or `uv`)
+Copy `.env.example` to `.env` and add your Groq API key:
+
+```bash
+cp .env.example .env
+```
+
+Required / configurable variables:
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `GROQ_API_KEY` | *(required for AI analysis)* | Groq API key loaded from `.env` (never shown in UI/logs) |
+| `GROQ_MODEL` | `llama-3.3-70b-versatile` | Configurable Groq LLM model |
+| `GROQ_TEMPERATURE` | `0.1` | Low temperature for structured curriculum accuracy |
+| `GROQ_TIMEOUT_SECONDS` | `45` | Request timeout per Groq call |
+| `GROQ_MAX_RETRIES` | `3` | Bounded exponential backoff retries on transient/rate-limit errors |
+| `GROQ_MAX_REQUESTS_PER_ANALYSIS` | `12` | Request budget cap per curriculum analysis run |
+| `GROQ_MAX_INPUT_CHARS_PER_BATCH` | `14000` | Character budget per analysis batch |
+| `EMBEDDING_MODEL` | `sentence-transformers/all-MiniLM-L6-v2` | Local HuggingFace embedding model (no paid API) |
+| `EMBEDDING_BATCH_SIZE` | `32` | Batch size for local embedding generation |
+| `CHUNK_SIZE` | `1000` | Target chunk size in characters |
+| `CHUNK_OVERLAP` | `150` | Overlap between consecutive chunks |
+| `VECTOR_DB_PATH` | `storage/vector_db` | Persistent ChromaDB directory |
+| `DATABASE_PATH` | `storage/edumind.db` | Local SQLite database file |
 
 ---
 
-## Installation & Setup
+## Installation & Running
 
-1. **Create and activate a virtual environment** (recommended):
+1. **Create and activate a virtual environment** (using Python with SQLite >= 3.35.0):
 
    ```bash
-   python3 -m venv .venv
-   source .venv/bin/activate   # macOS / Linux
-   # .venv\Scripts\activate    # Windows
+   /usr/bin/python3 -m venv .venv
+   source .venv/bin/activate
    ```
 
 2. **Install dependencies**:
@@ -91,40 +121,25 @@ Phase 1 establishes multi-student profile management, guided onboarding, local c
    pip install -r requirements.txt
    ```
 
-3. **Optional environment configuration**:
+3. **Launch EduMind AI**:
 
    ```bash
-   cp .env.example .env
+   streamlit run app.py
    ```
 
-   Edit `.env` if you want to customize storage paths or `MAX_UPLOAD_SIZE_MB`.
+4. **Run the automated test suite** (uses mocked LLM responses & fast offline test embeddings — consumes zero Groq API quota):
+
+   ```bash
+   pytest -v
+   ```
 
 ---
 
-## Running the Application
+## Guided Workflow (Phase 2)
 
-Start EduMind AI with Streamlit:
+`Student Profile → Upload Materials → Index Materials → Analyze Curriculum → Review Curriculum → Diagnostic Assessment (Coming Soon — Phase 3)`
 
-```bash
-streamlit run app.py
-```
-
-The SQLite database (`storage/edumind.db`) and storage directories (`storage/uploads/`, `storage/extracted/`) are initialized automatically on first launch.
-
----
-
-## Running Tests
-
-Run the unit test suite with `pytest`:
-
-```bash
-pytest -v
-```
-
----
-
-## Future Roadmap (Not Implemented in Phase 1)
-
-- **Phase 2**: OCR pipeline for scanned PDFs/images, chunking & embeddings, vector indexing, AI Curriculum Analysis, Diagnostic Assessment.
-- **Phase 3**: Groq-powered RAG AI Tutor and Adaptive Practice.
-- **Phase 4**: LangGraph multi-agent Exam Preparation and Progress Tracking analytics.
+- **Local Embeddings First**: Clicking **Index Materials** chunks documents and computes `all-MiniLM-L6-v2` embeddings locally into `storage/vector_db/`.
+- **Explicit Consent Before Groq**: A parent or authorized user must explicitly grant consent before study material excerpts are sent to Groq. Student names and school names are never sent to the LLM.
+- **No Auto-LLM Calls on Rerender**: Groq API calls only execute when the user explicitly clicks **Generate / Update / Retry / Regenerate Curriculum**.
+- **Developer RAG Inspector**: Collapsed by default under **Developer Tools** in the sidebar to inspect chunks, citations, scores, and student isolation without cluttering the student dashboard.

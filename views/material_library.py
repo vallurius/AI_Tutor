@@ -25,6 +25,7 @@ from views.ui_components import (
     escape_html,
     format_display_date,
     render_document_preview,
+    render_indexing_badge,
     render_status_badge,
 )
 
@@ -173,6 +174,11 @@ def _render_document_card(
     )
 
     ext_icon = "🖼️" if doc["file_extension"] in (".png", ".jpg", ".jpeg") else "📄"
+    ak_badge = (
+        ' <span class="em-badge em-badge-ocr">Answer Key</span>'
+        if doc.get("is_answer_key")
+        else ""
+    )
 
     st.markdown(
         f"""
@@ -180,7 +186,7 @@ def _render_document_card(
             <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:0.75rem;">
                 <div>
                     <div style="font-size:1rem; font-weight:700; color:#0F172A;">
-                        {ext_icon} {escape_html(doc['original_filename'])}
+                        {ext_icon} {escape_html(doc['original_filename'])}{ak_badge}
                     </div>
                     <div style="font-size:0.83rem; color:#475569; margin-top:0.2rem;">
                         <strong>{escape_html(doc['subject'])}</strong> • {unit_txt} •
@@ -190,7 +196,10 @@ def _render_document_card(
                     </div>
                     {desc_html}
                 </div>
-                <div>{render_status_badge(doc['processing_status'])}</div>
+                <div style="display:flex; gap:0.35rem; flex-wrap:wrap; justify-content:flex-end;">
+                    {render_status_badge(doc['processing_status'])}
+                    {render_indexing_badge(doc.get('indexing_status', 'not_indexed'))}
+                </div>
             </div>
         </div>
         """,

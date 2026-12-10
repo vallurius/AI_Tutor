@@ -1,4 +1,4 @@
-/* EduMind AI — Modern Student-Friendly Academic Design System */
+/* EduMind AI — Modern Student-Friendly Academic Design System (Phase 1 & Phase 2) */
 
 :root {
     --em-primary: #4338CA;
@@ -29,9 +29,9 @@
 }
 
 .block-container {
-    padding-top: 1.5rem !important;
+    padding-top: 1.4rem !important;
     padding-bottom: 2.5rem !important;
-    max-width: 1180px;
+    max-width: 1200px;
 }
 
 /* Sidebar styling */
@@ -66,9 +66,9 @@ section[data-testid="stSidebar"] {
 .em-hero {
     background: linear-gradient(135deg, #3730A3 0%, #4338CA 55%, #0D9488 100%);
     color: #FFFFFF;
-    padding: 1.5rem 1.75rem;
+    padding: 1.45rem 1.7rem;
     border-radius: 16px;
-    margin-bottom: 1.25rem;
+    margin-bottom: 1.15rem;
     box-shadow: 0 8px 24px rgba(67, 56, 202, 0.14);
 }
 
@@ -82,7 +82,7 @@ section[data-testid="stSidebar"] {
 }
 
 .em-hero h1 {
-    font-size: 1.65rem;
+    font-size: 1.6rem;
     font-weight: 700;
     margin: 0 0 0.35rem 0;
     color: #FFFFFF;
@@ -96,7 +96,7 @@ section[data-testid="stSidebar"] {
 }
 
 .em-hero-tags {
-    margin-top: 0.75rem;
+    margin-top: 0.7rem;
     display: flex;
     flex-wrap: wrap;
     gap: 0.45rem;
@@ -138,7 +138,7 @@ section[data-testid="stSidebar"] {
     background: var(--em-surface);
     border: 1px solid var(--em-border);
     border-radius: var(--em-radius);
-    padding: 1rem 1.1rem;
+    padding: 0.95rem 1.05rem;
     box-shadow: 0 2px 8px rgba(15, 23, 42, 0.03);
     height: 100%;
     border-top: 3px solid var(--em-primary);
@@ -148,25 +148,27 @@ section[data-testid="stSidebar"] {
 .em-metric-card.emerald { border-top-color: #10B981; }
 .em-metric-card.amber { border-top-color: #F59E0B; }
 .em-metric-card.violet { border-top-color: #7C3AED; }
+.em-metric-card.sky { border-top-color: #0284C7; }
+.em-metric-card.rose { border-top-color: #E11D48; }
 
 .em-metric-label {
-    font-size: 0.76rem;
+    font-size: 0.74rem;
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.04em;
     color: var(--em-subtle);
-    margin-bottom: 0.35rem;
+    margin-bottom: 0.3rem;
 }
 
 .em-metric-value {
-    font-size: 1.55rem;
+    font-size: 1.5rem;
     font-weight: 700;
     color: var(--em-text);
     line-height: 1.15;
 }
 
 .em-metric-sub {
-    font-size: 0.78rem;
+    font-size: 0.77rem;
     color: var(--em-muted);
     margin-top: 0.25rem;
 }
@@ -176,7 +178,7 @@ section[data-testid="stSidebar"] {
     background: var(--em-surface);
     border: 1px solid var(--em-border);
     border-radius: var(--em-radius);
-    padding: 1.15rem 1.25rem;
+    padding: 1.1rem 1.2rem;
     box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03);
     margin-bottom: 0.85rem;
 }
@@ -187,7 +189,7 @@ section[data-testid="stSidebar"] {
     border-radius: var(--em-radius);
     padding: 1rem 1.1rem;
     box-shadow: 0 2px 8px rgba(15, 23, 42, 0.03);
-    margin-bottom: 0.6rem;
+    margin-bottom: 0.55rem;
 }
 
 .em-subject-title {
@@ -198,9 +200,27 @@ section[data-testid="stSidebar"] {
 }
 
 .em-subject-count {
-    font-size: 0.84rem;
+    font-size: 0.83rem;
     color: var(--em-muted);
     margin: 0;
+}
+
+/* Topic Card inside Curriculum Hierarchy */
+.em-topic-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding-bottom: 0.45rem;
+    border-bottom: 1px solid #F1F5F9;
+    margin-bottom: 0.65rem;
+}
+
+.em-topic-title {
+    font-size: 1.02rem;
+    font-weight: 700;
+    color: #0F172A;
 }
 
 /* Coming Soon Cards */
@@ -245,14 +265,14 @@ section[data-testid="stSidebar"] {
     margin: 0;
 }
 
-/* Status Badges */
+/* Status & Difficulty Badges */
 .em-badge {
     display: inline-block;
-    padding: 0.2rem 0.6rem;
+    padding: 0.18rem 0.58rem;
     border-radius: 999px;
-    font-size: 0.74rem;
+    font-size: 0.73rem;
     font-weight: 600;
-    line-height: 1.2;
+    line-height: 1.25;
     white-space: nowrap;
 }
 
@@ -280,6 +300,31 @@ section[data-testid="stSidebar"] {
     border: 1px solid #FECACA;
 }
 
+.em-badge-neutral {
+    background-color: #F1F5F9;
+    color: #475569;
+    border: 1px solid #CBD5E1;
+}
+
+/* Phase 2 Difficulty Indicators: Green (Beginner), Orange (Intermediate), Red (Advanced) */
+.em-diff-beginner {
+    background-color: #DCFCE7;
+    color: #166534;
+    border: 1px solid #86EFAC;
+}
+
+.em-diff-intermediate {
+    background-color: #FFEDD5;
+    color: #9A3412;
+    border: 1px solid #FDBA74;
+}
+
+.em-diff-advanced {
+    background-color: #FEE2E2;
+    color: #991B1B;
+    border: 1px solid #FCA5A5;
+}
+
 /* Chips */
 .em-chip-row {
     display: flex;
@@ -305,7 +350,13 @@ section[data-testid="stSidebar"] {
     border: 1px solid #99F6E4;
 }
 
-/* 5-Step Onboarding Stepper */
+.em-chip-amber {
+    background: #FFFBEB;
+    color: #92400E;
+    border: 1px solid #FDE68A;
+}
+
+/* Stepper / Guided Flow Bar */
 .em-stepper {
     display: flex;
     align-items: center;
@@ -313,27 +364,28 @@ section[data-testid="stSidebar"] {
     background: var(--em-surface);
     border: 1px solid var(--em-border);
     border-radius: 14px;
-    padding: 0.9rem 1.25rem;
-    margin-bottom: 1.2rem;
-    gap: 0.5rem;
+    padding: 0.8rem 1.1rem;
+    margin-bottom: 1.1rem;
+    gap: 0.4rem;
+    overflow-x: auto;
 }
 
 .em-step {
     display: flex;
     align-items: center;
-    gap: 0.5rem;
+    gap: 0.45rem;
     flex: 1;
     min-width: 0;
 }
 
 .em-step-circle {
-    width: 28px;
-    height: 28px;
+    width: 26px;
+    height: 26px;
     border-radius: 50%;
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 0.8rem;
+    font-size: 0.78rem;
     font-weight: 700;
     flex-shrink: 0;
     background: #F1F5F9;
@@ -355,7 +407,7 @@ section[data-testid="stSidebar"] {
 }
 
 .em-step-label {
-    font-size: 0.82rem;
+    font-size: 0.79rem;
     font-weight: 600;
     color: #64748B;
     white-space: nowrap;
@@ -373,24 +425,63 @@ section[data-testid="stSidebar"] {
 
 .em-step-line {
     height: 2px;
-    flex: 0.4;
+    flex: 0.35;
     background: #E2E8F0;
     border-radius: 2px;
+    min-width: 12px;
 }
 
 .em-step-line.done {
     background: #10B981;
 }
 
-/* Privacy footer banner */
+/* Roadmap Path Strip */
+.em-roadmap-strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem;
+    background: #F8FAFC;
+    border: 1px solid var(--em-border);
+    border-radius: 12px;
+    padding: 0.75rem 1rem;
+    margin-bottom: 0.85rem;
+}
+
+.em-roadmap-node {
+    background: #FFFFFF;
+    border: 1px solid #CBD5E1;
+    border-radius: 8px;
+    padding: 0.25rem 0.65rem;
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: #1E293B;
+}
+
+.em-roadmap-arrow {
+    color: #64748B;
+    font-weight: 700;
+}
+
+/* Privacy / Consent Notice */
 .em-privacy-note {
     background: #F0FDF4;
     border: 1px solid #BBF7D0;
     color: #166534;
     border-radius: 10px;
-    padding: 0.65rem 0.9rem;
-    font-size: 0.82rem;
-    margin-top: 0.6rem;
+    padding: 0.7rem 0.95rem;
+    font-size: 0.83rem;
+    margin-top: 0.5rem;
+}
+
+.em-consent-box {
+    background: #EEF2FF;
+    border: 1px solid #C7D2FE;
+    color: #1E1B4B;
+    border-radius: 12px;
+    padding: 0.9rem 1.1rem;
+    font-size: 0.86rem;
+    margin-bottom: 0.75rem;
 }
 
 /* Document preview code box */
@@ -407,7 +498,6 @@ section[data-testid="stSidebar"] {
     overflow-y: auto;
 }
 
-/* Student profile card on onboarding selector */
 .em-student-tile {
     background: var(--em-surface);
     border: 1px solid var(--em-border);
@@ -416,11 +506,9 @@ section[data-testid="stSidebar"] {
     margin-bottom: 0.5rem;
 }
 
-/* Button rounding polish */
 .stButton > button {
     border-radius: 10px !important;
     font-weight: 600 !important;
 }
 
-/* Hide default Streamlit hamburger footer clutter subtly */
 footer { visibility: hidden; }

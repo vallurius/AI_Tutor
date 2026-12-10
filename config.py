@@ -1,10 +1,10 @@
-"""Application configuration and domain constants for EduMind AI."""
+"""Application configuration and domain constants for EduMind AI (Phase 1 & Phase 2)."""
 
 from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Dict, List, Set, Tuple
+from typing import Dict, List, Set
 
 from dotenv import load_dotenv
 
@@ -24,19 +24,66 @@ def _resolve_storage_path(env_var: str, default_relative: str) -> Path:
 
 
 APP_NAME: str = os.getenv("APP_NAME", "EduMind AI")
-APP_TAGLINE: str = "Adaptive Learning Tutor • Personalized Curriculum Workspace"
+APP_TAGLINE: str = "Adaptive Learning Tutor • RAG Curriculum Intelligence"
 APP_ENV: str = os.getenv("APP_ENV", "development")
 
 STORAGE_DIR: Path = (BASE_DIR / "storage").resolve()
 DATABASE_PATH: Path = _resolve_storage_path("DATABASE_PATH", "storage/edumind.db")
 UPLOAD_DIR: Path = _resolve_storage_path("UPLOAD_DIR", "storage/uploads")
 EXTRACTED_DIR: Path = _resolve_storage_path("EXTRACTED_DIR", "storage/extracted")
+VECTOR_DB_PATH: Path = _resolve_storage_path("VECTOR_DB_PATH", "storage/vector_db")
 ASSETS_DIR: Path = (BASE_DIR / "assets").resolve()
 
 MAX_UPLOAD_SIZE_MB: int = int(os.getenv("MAX_UPLOAD_SIZE_MB", "25"))
 MAX_UPLOAD_SIZE_BYTES: int = MAX_UPLOAD_SIZE_MB * 1024 * 1024
 
-# Domain constants
+# ------------------------------------------------------------------
+# Phase 2: Groq LLM, Local Embeddings, Chunking & Indexing Settings
+# ------------------------------------------------------------------
+GROQ_MODEL: str = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile").strip()
+GROQ_TEMPERATURE: float = float(os.getenv("GROQ_TEMPERATURE", "0.1"))
+GROQ_TIMEOUT_SECONDS: int = int(os.getenv("GROQ_TIMEOUT_SECONDS", "45"))
+GROQ_MAX_RETRIES: int = int(os.getenv("GROQ_MAX_RETRIES", "3"))
+GROQ_MAX_REQUESTS_PER_ANALYSIS: int = int(
+    os.getenv("GROQ_MAX_REQUESTS_PER_ANALYSIS", "12")
+)
+GROQ_MAX_INPUT_CHARS_PER_BATCH: int = int(
+    os.getenv("GROQ_MAX_INPUT_CHARS_PER_BATCH", "14000")
+)
+
+EMBEDDING_MODEL: str = os.getenv(
+    "EMBEDDING_MODEL", "sentence-transformers/all-MiniLM-L6-v2"
+).strip()
+EMBEDDING_BATCH_SIZE: int = int(os.getenv("EMBEDDING_BATCH_SIZE", "32"))
+
+CHUNK_SIZE: int = int(os.getenv("CHUNK_SIZE", "1000"))
+CHUNK_OVERLAP: int = int(os.getenv("CHUNK_OVERLAP", "150"))
+
+INDEXING_VERSION: str = os.getenv("INDEXING_VERSION", "1.0").strip()
+CURRICULUM_ANALYSIS_VERSION: str = os.getenv(
+    "CURRICULUM_ANALYSIS_VERSION", "1.0"
+).strip()
+
+CHROMA_COLLECTION_NAME: str = "edumind_study_materials"
+
+
+def get_groq_api_key() -> str:
+    """Read GROQ_API_KEY fresh from environment without exposing it in logs or UI."""
+    load_dotenv(dotenv_path=BASE_DIR / ".env", override=False)
+    key = os.getenv("GROQ_API_KEY", "").strip()
+    if key.lower() in ("", "your_groq_api_key_here", "your-api-key", "changeme"):
+        return ""
+    return key
+
+
+def is_groq_configured() -> bool:
+    """Return True if a non-placeholder GROQ_API_KEY is configured."""
+    return bool(get_groq_api_key())
+
+
+# ------------------------------------------------------------------
+# Domain Constants (Phase 1 & Phase 2)
+# ------------------------------------------------------------------
 GRADE_LEVELS: List[str] = [f"Grade {i}" for i in range(1, 13)]
 
 DEFAULT_SUBJECTS: List[str] = [
@@ -89,6 +136,8 @@ DIFFICULTY_LEVELS: List[str] = [
     "Automatically adaptive",
 ]
 
+TOPIC_DIFFICULTY_LEVELS: List[str] = ["Beginner", "Intermediate", "Advanced"]
+
 MATERIAL_TYPES: List[str] = [
     "Textbook",
     "Class notes",
@@ -106,7 +155,7 @@ IMAGE_EXTENSIONS: Set[str] = {".png", ".jpg", ".jpeg"}
 SUPPORTED_EXTENSIONS: Set[str] = TEXT_DOCUMENT_EXTENSIONS | IMAGE_EXTENSIONS
 SUPPORTED_UPLOAD_TYPES: List[str] = ["pdf", "docx", "txt", "png", "jpg", "jpeg"]
 
-# Processing statuses
+# Phase 1 Document Processing statuses
 STATUS_PROCESSED: str = "processed"
 STATUS_PENDING_OCR: str = "pending_ocr"
 STATUS_PENDING: str = "pending"
@@ -119,7 +168,39 @@ STATUS_LABELS: Dict[str, str] = {
     STATUS_FAILED: "Needs Attention",
 }
 
-# Heuristic threshold for detecting scanned PDFs (minimum extracted non-whitespace chars)
+# Phase 2 Vector Indexing statuses
+INDEX_STATUS_NOT_INDEXED: str = "not_indexed"
+INDEX_STATUS_INDEXING: str = "indexing"
+INDEX_STATUS_INDEXED: str = "indexed"
+INDEX_STATUS_PENDING_OCR: str = "pending_ocr"
+INDEX_STATUS_FAILED: str = "failed"
+
+INDEX_STATUS_LABELS: Dict[str, str] = {
+    INDEX_STATUS_NOT_INDEXED: "Not Indexed",
+    INDEX_STATUS_INDEXING: "Indexing",
+    INDEX_STATUS_INDEXED: "Indexed",
+    INDEX_STATUS_PENDING_OCR: "Pending OCR",
+    INDEX_STATUS_FAILED: "Index Error",
+}
+
+# Phase 2 Curriculum Analysis statuses
+CURRICULUM_STATUS_NOT_GENERATED: str = "not_generated"
+CURRICULUM_STATUS_IN_PROGRESS: str = "in_progress"
+CURRICULUM_STATUS_READY: str = "ready"
+CURRICULUM_STATUS_OUTDATED: str = "outdated"
+CURRICULUM_STATUS_INSUFFICIENT: str = "insufficient_materials"
+CURRICULUM_STATUS_FAILED: str = "failed"
+
+CURRICULUM_STATUS_LABELS: Dict[str, str] = {
+    CURRICULUM_STATUS_NOT_GENERATED: "Not Analyzed",
+    CURRICULUM_STATUS_IN_PROGRESS: "Analyzing",
+    CURRICULUM_STATUS_READY: "Ready",
+    CURRICULUM_STATUS_OUTDATED: "Update Recommended",
+    CURRICULUM_STATUS_INSUFFICIENT: "Insufficient Materials",
+    CURRICULUM_STATUS_FAILED: "Analysis Failed",
+}
+
+# Heuristic threshold for detecting scanned PDFs
 SCANNED_PDF_MIN_CHARS_PER_PAGE: int = 20
 SCANNED_PDF_MIN_TOTAL_CHARS: int = 30
 
@@ -135,19 +216,13 @@ MIN_BREAK_MINUTES: int = 5
 MAX_BREAK_MINUTES: int = 60
 DEFAULT_BREAK_MINUTES: int = 10
 
-# Coming Soon roadmap items displayed on Student Dashboard
+# Coming Soon roadmap items (Phase 3+ features; AI Curriculum Analysis is now live in Phase 2)
 COMING_SOON_FEATURES: List[Dict[str, str]] = [
-    {
-        "title": "AI Curriculum Analysis",
-        "icon": "🗺️",
-        "phase": "Phase 2",
-        "description": "Automatically map uploaded materials into units, key concepts, and prerequisite trees.",
-    },
     {
         "title": "Diagnostic Assessment",
         "icon": "🧭",
-        "phase": "Phase 2",
-        "description": "Identify strengths and knowledge gaps across each subject before starting a study plan.",
+        "phase": "Phase 3",
+        "description": "Identify strengths and knowledge gaps across curriculum topics before starting targeted practice.",
     },
     {
         "title": "AI Tutor",
@@ -175,20 +250,15 @@ COMING_SOON_FEATURES: List[Dict[str, str]] = [
     },
 ]
 
-# Future phase config placeholders (unused in Phase 1 — all processing is strictly local)
-FUTURE_CONFIG_PLACEHOLDERS: Tuple[str, ...] = (
-    "GROQ_API_KEY",
-    "EMBEDDING_MODEL",
-    "VECTOR_DB_PATH",
-)
-
 
 def ensure_directories(
     db_path: Path = DATABASE_PATH,
     upload_dir: Path = UPLOAD_DIR,
     extracted_dir: Path = EXTRACTED_DIR,
+    vector_db_path: Path = VECTOR_DB_PATH,
 ) -> None:
     """Create required local storage directories if they do not exist."""
     db_path.parent.mkdir(parents=True, exist_ok=True)
     upload_dir.mkdir(parents=True, exist_ok=True)
     extracted_dir.mkdir(parents=True, exist_ok=True)
+    vector_db_path.mkdir(parents=True, exist_ok=True)

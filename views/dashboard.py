@@ -2,18 +2,29 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 import streamlit as st
 
-from config import COMING_SOON_FEATURES
+from config import (
+    COMING_SOON_FEATURES,
+    CURRICULUM_STATUS_NOT_GENERATED,
+    CURRICULUM_STATUS_OUTDATED,
+    CURRICULUM_STATUS_READY,
+)
+from services.curriculum_service import CurriculumService
 from services.document_service import DocumentService
-from views.ui_components import escape_html, render_metric_card
+from views.ui_components import (
+    escape_html,
+    render_curriculum_status_badge,
+    render_metric_card,
+)
 
 
 def render_dashboard(
     student: Dict[str, Any],
     document_service: DocumentService,
+    curriculum_service: Optional[CurriculumService] = None,
 ) -> None:
     """Render the personalized student dashboard with metrics, subject cards, and roadmap."""
     if st.session_state.pop("just_completed_onboarding", False):
@@ -25,6 +36,14 @@ def render_dashboard(
     stats = document_service.get_student_stats(student["id"])
     subjects: List[str] = list(student.get("subjects") or [])
     counts_by_subject: Dict[str, int] = stats["counts_by_subject"]
+    curr_summaries: Dict[str, Dict[str, Any]] = (
+        {
+            s["subject"]: s
+            for s in curriculum_service.list_curriculum_summaries(student["id"])
+        }
+        if curriculum_service is not None
+        else {}
+    )
 
     # Include any extra subjects that have uploaded materials even if later edited
     all_subject_names = list(subjects)
@@ -119,7 +138,7 @@ def render_dashboard(
         unsafe_allow_html=True,
     )
 
-    nav1, nav2, nav3 = st.columns(3)
+    nav1, nav2, nav3, nav4 = st.columns(4)
     with nav1:
         if st.button(
             "👤 Manage Profile",
@@ -139,6 +158,14 @@ def render_dashboard(
             st.session_state["current_page"] = "upload"
             st.rerun()
     with nav3:
+        if st.button(
+            "🗺️ AI Curriculum",
+            use_container_width=True,
+            key="dash_nav_curriculum",
+        ):
+            st.session_state["current_page"] = "curriculum_dashboard"
+            st.rerun()
+    with nav4:
         if st.button(
             "📚 Study Material Library",
             use_container_width=True,
@@ -177,18 +204,42 @@ def render_dashboard(
                     if doc_count == 1
                     else f"{doc_count} study materials available"
                 )
+                subj_curr = curr_summaries.get(subj)
+                curr_status = (
+                    subj_curr["status"] if subj_curr else CURRICULUM_STATUS_NOT_GENERATED
+                )
+                has_curriculum = curr_status in (
+                    CURRICULUM_STATUS_READY,
+                    CURRICULUM_STATUS_OUTDATED,
+                )
                 with cols[idx]:
                     st.markdown(
                         f"""
                         <div class="em-subject-card">
-                            <div class="em-subject-title">📘 {escape_html(subj)}</div>
-                            <div class="em-subject-count">{escape_html(count_label)}</div>
+                            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:0.4rem;">
+                                <div class="em-subject-title">📘 {escape_html(subj)}</div>
+                                {render_curriculum_status_badge(curr_status)}
+                            </div>
+                            <div class="em-subject-count" style="margin-top:0.25rem;">{escape_html(count_label)}</div>
                         </div>
                         """,
                         unsafe_allow_html=True,
                     )
-                    b1, b2 = st.columns(2)
+                    b1, b2, b3 = st.columns(3)
                     with b1:
+                        if st.button(
+                            "Curriculum" if has_curriculum else "Analyze",
+                            key=f"dash_subj_curr_{row_start}_{idx}",
+                            use_container_width=True,
+                        ):
+                            if has_curriculum:
+                                st.session_state["curriculum_selected_subject"] = subj
+                                st.session_state["current_page"] = "curriculum_dashboard"
+                            else:
+                                st.session_state["processing_preselect_subject"] = subj
+                                st.session_state["current_page"] = "processing"
+                            st.rerun()
+                    with b2:
                         if st.button(
                             "Library",
                             key=f"dash_subj_lib_{row_start}_{idx}",
@@ -197,7 +248,7 @@ def render_dashboard(
                             st.session_state["library_preselect_subject"] = subj
                             st.session_state["current_page"] = "library"
                             st.rerun()
-                    with b2:
+                    with b3:
                         if st.button(
                             "+ Upload",
                             key=f"dash_subj_up_{row_start}_{idx}",

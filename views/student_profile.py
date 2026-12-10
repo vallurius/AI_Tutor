@@ -222,11 +222,33 @@ def render_student_profile(
                 st.rerun()
 
     st.markdown(
-        '<div class="em-privacy-note">🔒 <strong>Student Privacy Protected:</strong> '
-        "EduMind AI only stores academic preferences locally on your computer. "
-        "No personal contact details or external cloud syncing are used.</div>",
+        '<div class="em-privacy-note">🔒 <strong>Student Privacy & AI Safeguards:</strong> '
+        "Student profiles, uploaded files, embeddings, and vector search stay local on this device. "
+        "External Groq AI is used only for academic curriculum analysis after explicit consent, "
+        "and never receives student names or school names.</div>",
         unsafe_allow_html=True,
     )
+
+    with st.expander("🛡️ Manage External AI Consent (Groq Curriculum Analysis)", expanded=False):
+        currently_granted = bool(student.get("ai_consent_granted"))
+        if currently_granted:
+            st.success(
+                f"Parent / authorized user consent is currently **enabled** "
+                f"(recorded {format_display_date(student.get('ai_consent_timestamp', ''))})."
+            )
+            if st.button("Revoke AI Curriculum Analysis Consent", key=f"prof_revoke_ai_{sid}"):
+                student_service.set_ai_consent(sid, granted=False)
+                st.toast("AI Curriculum Analysis consent revoked.", icon="🛡️")
+                st.rerun()
+        else:
+            st.info(
+                "External AI Curriculum Analysis consent is currently **not enabled**. "
+                "Local embeddings and semantic indexing still work locally without external calls."
+            )
+            if st.button("Grant Parent / Authorized User Consent", key=f"prof_grant_ai_{sid}"):
+                student_service.set_ai_consent(sid, granted=True)
+                st.toast("AI Curriculum Analysis consent recorded.", icon="✅")
+                st.rerun()
 
     st.divider()
 
@@ -234,8 +256,8 @@ def render_student_profile(
     with st.expander("⚠️ Danger Zone — Delete Student Profile", expanded=False):
         doc_count = stats["total_documents"]
         st.warning(
-            f"Deleting **{student['name']}'s** profile will permanently remove their profile "
-            f"and **{doc_count} associated study material(s)** from this device. "
+            f"Deleting **{student['name']}'s** profile will permanently remove their profile, "
+            f"**{doc_count} associated study material(s)**, vector embeddings, and saved curricula from this device. "
             "This action cannot be undone."
         )
         confirm_check = st.checkbox(

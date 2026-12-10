@@ -10,7 +10,20 @@ import streamlit as st
 
 from config import (
     ASSETS_DIR,
+    CURRICULUM_STATUS_FAILED,
+    CURRICULUM_STATUS_IN_PROGRESS,
+    CURRICULUM_STATUS_INSUFFICIENT,
+    CURRICULUM_STATUS_LABELS,
+    CURRICULUM_STATUS_NOT_GENERATED,
+    CURRICULUM_STATUS_OUTDATED,
+    CURRICULUM_STATUS_READY,
     DEFAULT_SUBJECTS,
+    INDEX_STATUS_FAILED,
+    INDEX_STATUS_INDEXED,
+    INDEX_STATUS_INDEXING,
+    INDEX_STATUS_LABELS,
+    INDEX_STATUS_NOT_INDEXED,
+    INDEX_STATUS_PENDING_OCR,
     MATERIAL_TYPES,
     MAX_UPLOAD_SIZE_MB,
     STATUS_FAILED,
@@ -74,6 +87,131 @@ def render_status_badge(status: str) -> str:
         STATUS_FAILED: "em-badge-failed",
     }.get(status, "em-badge-pending")
     return f'<span class="em-badge {css_class}">{label}</span>'
+
+
+def render_indexing_badge(status: str) -> str:
+    """Return an HTML badge pill for document vector indexing status."""
+    label = escape_html(INDEX_STATUS_LABELS.get(status, status.replace("_", " ").title()))
+    css_class = {
+        INDEX_STATUS_INDEXED: "em-badge-processed",
+        INDEX_STATUS_INDEXING: "em-badge-pending",
+        INDEX_STATUS_PENDING_OCR: "em-badge-ocr",
+        INDEX_STATUS_NOT_INDEXED: "em-badge-neutral",
+        INDEX_STATUS_FAILED: "em-badge-failed",
+    }.get(status, "em-badge-neutral")
+    return f'<span class="em-badge {css_class}">{label}</span>'
+
+
+def render_curriculum_status_badge(status: str) -> str:
+    """Return an HTML badge pill for AI curriculum analysis status."""
+    label = escape_html(
+        CURRICULUM_STATUS_LABELS.get(status, status.replace("_", " ").title())
+    )
+    css_class = {
+        CURRICULUM_STATUS_READY: "em-badge-processed",
+        CURRICULUM_STATUS_OUTDATED: "em-badge-ocr",
+        CURRICULUM_STATUS_IN_PROGRESS: "em-badge-pending",
+        CURRICULUM_STATUS_INSUFFICIENT: "em-badge-ocr",
+        CURRICULUM_STATUS_NOT_GENERATED: "em-badge-neutral",
+        CURRICULUM_STATUS_FAILED: "em-badge-failed",
+    }.get(status, "em-badge-neutral")
+    return f'<span class="em-badge {css_class}">{label}</span>'
+
+
+def render_difficulty_badge(difficulty: str) -> str:
+    """Return color-coded difficulty badge: Green (Beginner), Orange (Intermediate), Red (Advanced)."""
+    clean = str(difficulty or "Intermediate").strip()
+    css_class = {
+        "Beginner": "em-diff-beginner",
+        "Intermediate": "em-diff-intermediate",
+        "Advanced": "em-diff-advanced",
+    }.get(clean, "em-diff-intermediate")
+    return f'<span class="em-badge {css_class}">Est. {escape_html(clean)}</span>'
+
+
+GUIDED_PIPELINE_STEPS: List[str] = [
+    "Student Profile",
+    "Upload Materials",
+    "Index Materials",
+    "Analyze Curriculum",
+    "Review Curriculum",
+    "Diagnostic (Soon)",
+]
+
+
+def render_guided_pipeline_bar(current_stage: int) -> None:
+    """Render the 6-stage Phase 2 guided learning pipeline stepper."""
+    parts: List[str] = ['<div class="em-stepper">']
+    for idx, label in enumerate(GUIDED_PIPELINE_STEPS, start=1):
+        if idx < current_stage:
+            step_cls = "em-step em-step-done"
+            icon = "✓"
+        elif idx == current_stage:
+            step_cls = "em-step em-step-active"
+            icon = str(idx)
+        else:
+            step_cls = "em-step"
+            icon = str(idx)
+
+        parts.append(
+            f'<div class="{step_cls}">'
+            f'<div class="em-step-circle">{icon}</div>'
+            f'<div class="em-step-label">{escape_html(label)}</div>'
+            f"</div>"
+        )
+        if idx < len(GUIDED_PIPELINE_STEPS):
+            line_cls = "em-step-line done" if idx < current_stage else "em-step-line"
+            parts.append(f'<div class="{line_cls}"></div>')
+
+    parts.append("</div>")
+    st.markdown("".join(parts), unsafe_allow_html=True)
+
+
+def render_ai_consent_panel(
+    student: Dict[str, Any],
+    student_service: StudentService,
+    key_prefix: str,
+) -> bool:
+    """Render explicit parent/authorized-user consent notice before sending academic excerpts to Groq."""
+    if student.get("ai_consent_granted"):
+        st.markdown(
+            '<div class="em-privacy-note">✅ <strong>AI Curriculum Analysis Consent Active:</strong> '
+            "Embeddings and vector search run locally on this device. Only academic study material excerpts, "
+            "subject, and grade level (never student name or school) are sent to Groq when you click Generate.</div>",
+            unsafe_allow_html=True,
+        )
+        return True
+
+    st.markdown(
+        """
+        <div class="em-consent-box">
+            <strong>🛡️ Parent / Authorized User Consent Required for AI Curriculum Analysis</strong><br/>
+            <ul style="margin:0.4rem 0 0.25rem 1.1rem; padding:0;">
+                <li><strong>Local Processing:</strong> Document text extraction, embeddings (<code>all-MiniLM-L6-v2</code>), and ChromaDB vector storage run <strong>100% locally</strong> on your computer.</li>
+                <li><strong>External AI Analysis:</strong> When you explicitly run AI Curriculum Analysis, relevant academic excerpts, subject name, and grade level are sent to <strong>Groq</strong> to build a structured curriculum.</li>
+                <li><strong>Privacy Minimization:</strong> Student names, school names, and unnecessary personal details are <strong>never</strong> sent to Groq.</li>
+                <li><em>Note:</em> Formal third-party children's privacy compliance review has not been performed; please ensure authorized adult supervision before enabling external AI processing.</li>
+            </ul>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    agree = st.checkbox(
+        "I am a parent or authorized user and consent to sending academic study material excerpts to Groq for curriculum analysis.",
+        key=f"{key_prefix}_consent_chk_{student['id']}",
+    )
+    if st.button(
+        "Grant Consent & Enable AI Curriculum Analysis",
+        type="primary",
+        disabled=not agree,
+        key=f"{key_prefix}_consent_btn_{student['id']}",
+    ):
+        student_service.set_ai_consent(student["id"], granted=True)
+        st.toast("Consent recorded. You can now run AI Curriculum Analysis.", icon="✅")
+        st.rerun()
+
+    return False
 
 
 def render_stepper(current_step: int) -> None:

@@ -13,6 +13,8 @@ from utils.file_utils import format_file_size
 from views.ui_components import (
     escape_html,
     format_display_date,
+    render_guided_pipeline_bar,
+    render_indexing_badge,
     render_status_badge,
     render_upload_widget,
 )
@@ -25,6 +27,7 @@ def render_upload_materials(
 ) -> None:
     """Render the dedicated Study Material Upload screen."""
     preselect_subject = st.session_state.pop("upload_preselect_subject", None)
+    render_guided_pipeline_bar(2)
 
     st.markdown(
         f"""
@@ -83,9 +86,32 @@ def render_upload_materials(
                                 • {escape_html(format_display_date(doc['upload_date']))}
                             </span>
                         </div>
-                        <div>{render_status_badge(doc['processing_status'])}</div>
+                        <div>
+                            {render_status_badge(doc['processing_status'])}
+                            {render_indexing_badge(doc.get('indexing_status', 'not_indexed'))}
+                        </div>
                     </div>
                 </div>
                 """,
                 unsafe_allow_html=True,
             )
+
+    st.divider()
+    nav_l, nav_r = st.columns([1, 1.3])
+    with nav_l:
+        if st.button("← Back to Dashboard", use_container_width=True, key="upload_back_dash"):
+            st.session_state["current_page"] = "dashboard"
+            st.rerun()
+    with nav_r:
+        has_docs = len(recent_docs) > 0
+        if st.button(
+            "Continue: Index & Analyze Curriculum →",
+            type="primary",
+            disabled=not has_docs,
+            use_container_width=True,
+            key="upload_continue_processing",
+        ):
+            if recent_docs:
+                st.session_state["processing_preselect_subject"] = recent_docs[0]["subject"]
+            st.session_state["current_page"] = "processing"
+            st.rerun()

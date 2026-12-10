@@ -40,10 +40,12 @@ class StudentService:
         db_manager: DatabaseManager,
         upload_dir: Path = UPLOAD_DIR,
         extracted_dir: Path = EXTRACTED_DIR,
+        vector_store: Optional[Any] = None,
     ) -> None:
         self.db = db_manager
         self.upload_dir = Path(upload_dir).resolve()
         self.extracted_dir = Path(extracted_dir).resolve()
+        self.vector_store = vector_store
 
     def create_student(
         self,
@@ -180,6 +182,24 @@ class StudentService:
         updated = self.db.update_student(student_id, updates)
         if updated is None:
             raise NotFoundError("Student profile could not be updated.")
+
+        # Invalidate cached curricula if academic grade level or curriculum framework changed
+        if (
+            existing.get("grade_level") != updated.get("grade_level")
+            or existing.get("curriculum", "") != updated.get("curriculum", "")
+        ):
+            self.db.mark_curriculum_outdated(student_id)
+
+        return updated
+
+    def set_ai_consent(self, student_id: int, granted: bool) -> Dict[str, Any]:
+        """Record parent or authorized user consent for external Groq AI analysis."""
+        existing = self.db.get_student(student_id)
+        if existing is None:
+            raise NotFoundError("Student profile could not be found.")
+        updated = self.db.update_student_ai_consent(student_id, granted=bool(granted))
+        if updated is None:
+            raise NotFoundError("Could not update AI consent preference.")
         return updated
 
     def complete_onboarding(self, student_id: int) -> Dict[str, Any]:
@@ -238,4 +258,9 @@ class StudentService:
                 base_upload_dir=self.upload_dir,
                 base_extracted_dir=self.extracted_dir,
             )
+            if self.vector_store is not None:
+                try:
+                    self.vector_store.delete_student_vectors(student_id)
+                except Exception:
+                    pass
         return deleted

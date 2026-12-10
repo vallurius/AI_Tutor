@@ -7,7 +7,14 @@ import mimetypes
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from config import EXTRACTED_DIR, MAX_UPLOAD_SIZE_BYTES, STATUS_FAILED, UPLOAD_DIR
+from config import (
+    EXTRACTED_DIR,
+    INDEX_STATUS_NOT_INDEXED,
+    INDEX_STATUS_PENDING_OCR,
+    MAX_UPLOAD_SIZE_BYTES,
+    STATUS_FAILED,
+    UPLOAD_DIR,
+)
 from database.db_manager import DatabaseManager
 from services.document_processor import DocumentProcessor
 from services.student_service import NotFoundError, ServiceError
@@ -50,12 +57,14 @@ class DocumentService:
         upload_dir: Path = UPLOAD_DIR,
         extracted_dir: Path = EXTRACTED_DIR,
         max_upload_size_bytes: int = MAX_UPLOAD_SIZE_BYTES,
+        vector_store: Optional[Any] = None,
     ) -> None:
         self.db = db_manager
         self.processor = processor or DocumentProcessor()
         self.upload_dir = Path(upload_dir).resolve()
         self.extracted_dir = Path(extracted_dir).resolve()
         self.max_upload_size_bytes = int(max_upload_size_bytes)
+        self.vector_store = vector_store
 
     def upload_document(
         self,
@@ -159,6 +168,9 @@ class DocumentService:
             extracted_path=str(extracted_file),
         )
         created["extracted_path"] = str(extracted_file)
+
+        # Mark cached curriculum for this subject outdated when new materials arrive
+        self.db.mark_curriculum_outdated(student_id=student_id, subject=cleaned_subject)
         return created
 
     @staticmethod
@@ -230,6 +242,12 @@ class DocumentService:
         if not meta_check.is_valid:
             raise DocumentValidationError(meta_check.error_message)
 
+        previous = self.db.get_document(document_id=document_id, student_id=student_id)
+        if previous is None:
+            raise DocumentAccessError(
+                "Document was not found for the selected student profile."
+            )
+
         updated = self.db.update_document_metadata(
             document_id=document_id,
             student_id=student_id,
@@ -242,6 +260,41 @@ class DocumentService:
             raise DocumentAccessError(
                 "Document was not found for the selected student profile."
             )
+
+        # If metadata affecting RAG indexing or curriculum grouping changed, mark outdated
+        metadata_changed = (
+            previous["subject"] != updated["subject"]
+            or previous["unit_chapter"] != updated["unit_chapter"]
+            or previous["material_type"] != updated["material_type"]
+        )
+        if metadata_changed:
+            self.db.mark_curriculum_outdated(student_id=student_id, subject=previous["subject"])
+            self.db.mark_curriculum_outdated(student_id=student_id, subject=updated["subject"])
+            if not updated.get("requires_ocr"):
+                if self.vector_store is not None:
+                    try:
+                        self.vector_store.delete_document_vectors(student_id, document_id)
+                    except Exception:
+                        pass
+                updated = (
+                    self.db.update_document_indexing_status(
+                        document_id=document_id,
+                        student_id=student_id,
+                        indexing_status=INDEX_STATUS_NOT_INDEXED,
+                        chunk_count=0,
+                    )
+                    or updated
+                )
+            else:
+                updated = (
+                    self.db.update_document_indexing_status(
+                        document_id=document_id,
+                        student_id=student_id,
+                        indexing_status=INDEX_STATUS_PENDING_OCR,
+                        chunk_count=0,
+                    )
+                    or updated
+                )
 
         # Keep extracted RAG payload metadata synchronized
         if updated.get("extracted_path"):
@@ -312,6 +365,12 @@ class DocumentService:
                     safe_delete_file(Path(doc["extracted_path"]), student_extracted_dir)
                 except SecurityPathError:
                     pass
+            if self.vector_store is not None:
+                try:
+                    self.vector_store.delete_document_vectors(student_id, document_id)
+                except Exception:
+                    pass
+            self.db.mark_curriculum_outdated(student_id=student_id, subject=doc["subject"])
         return deleted
 
     def get_student_stats(self, student_id: int) -> Dict[str, Any]:
